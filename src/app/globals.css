@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #fafaf7;
+  --bg-surface: #ffffff;
+  --border-warm: #e8e5dc;
+  --ink-primary: #18181b;
+  --ink-secondary: #52525b;
+  --brand-emerald: #0f766e;
+  --brand-emerald-dark: #115e59;
+  --brand-amber: #d97706;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  overscroll-behavior-y: none;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbar limpio para filtros horizontales en móvil */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
