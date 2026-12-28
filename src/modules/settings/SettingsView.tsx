@@ -6,23 +6,28 @@ import {
   Check,
   Copy,
   Download,
+  Loader2,
   LogOut,
   QrCode,
   RefreshCw,
   Share2,
   Smartphone,
+  Sparkles,
   Store,
   TrendingUp,
 } from "lucide-react";
 import { useStore } from "@/modules/store/StoreContext";
 import { UNIT_LABELS } from "@/lib/pricing";
 
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+interface SettingsViewProps {
+  installPromptAvailable?: boolean;
+  onTriggerInstall?: () => Promise<void>;
 }
 
-export function SettingsView() {
+export function SettingsView({
+  installPromptAvailable = false,
+  onTriggerInstall,
+}: SettingsViewProps) {
   const {
     user,
     store,
@@ -32,6 +37,7 @@ export function SettingsView() {
     syncing,
     refreshData,
     updateStoreName,
+    autoClassifyExistingProducts,
     signOut,
   } = useStore();
 
@@ -39,20 +45,20 @@ export function SettingsView() {
   const [savingName, setSavingName] = useState(false);
   const [savedNameOk, setSavedNameOk] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [installPrompt, setInstallPrompt] =
-    useState<BeforeInstallPromptEvent | null>(null);
+  const [classifying, setClassifying] = useState(false);
+  const [classifyMsg, setClassifyMsg] = useState<string | null>(null);
+  const [isStandalone, setIsStandalone] = useState(false);
 
   useEffect(() => {
     if (store?.name) setStoreName(store.name);
   }, [store?.name]);
 
   useEffect(() => {
-    const handler = (e: Event) => {
-      e.preventDefault();
-      setInstallPrompt(e as BeforeInstallPromptEvent);
-    };
-    window.addEventListener("beforeinstallprompt", handler);
-    return () => window.removeEventListener("beforeinstallprompt", handler);
+    if (typeof window === "undefined") return;
+    const standalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      Boolean((window.navigator as unknown as { standalone?: boolean }).standalone);
+    setIsStandalone(standalone);
   }, []);
 
   async function handleCopyCode() {
@@ -87,6 +93,29 @@ export function SettingsView() {
       window.setTimeout(() => setSavedNameOk(false), 2000);
     } finally {
       setSavingName(false);
+    }
+  }
+
+  async function handleAutoClassify() {
+    setClassifying(true);
+    setClassifyMsg(null);
+    try {
+      const updatedCount = await autoClassifyExistingProducts();
+      if (updatedCount > 0) {
+        setClassifyMsg(
+          `¡Listo! Se ordenaron automáticamente ${updatedCount} productos en su categoría correcta.`
+        );
+      } else {
+        setClassifyMsg(
+          "Todos tus productos ya están bien ubicados en sus categorías."
+        );
+      }
+    } catch (err) {
+      setClassifyMsg(
+        err instanceof Error ? err.message : "No se pudo reclasificar."
+      );
+    } finally {
+      setClassifying(false);
     }
   }
 
@@ -146,50 +175,118 @@ export function SettingsView() {
     URL.revokeObjectURL(url);
   }
 
-  async function handleInstallPwa() {
-    if (!installPrompt) return;
-    await installPrompt.prompt();
-    await installPrompt.userChoice;
-    setInstallPrompt(null);
-  }
-
   return (
     <div className="mx-auto max-w-2xl space-y-4 px-4 pt-4 pb-28 md:pb-10">
       <div>
         <h2 className="text-xl font-extrabold text-zinc-900">Ajustes</h2>
-        <p className="text-xs font-medium text-zinc-500">
-          Compartir con tu familia, respaldos e instalación en el celular
+        <p className="text-xs font-medium text-zinc-600">
+          Instalación en celular, orden automático, código familiar y respaldos
         </p>
       </div>
+
+      {/* Instalar en el celular (PWA) */}
+      <section className="rounded-2xl border border-[#E8E5DC] bg-white p-5">
+        <div className="flex items-center gap-2">
+          <Smartphone className="h-5 w-5 text-teal-700" />
+          <h3 className="text-base font-extrabold text-zinc-900">
+            Instalar aplicación en el celular
+          </h3>
+        </div>
+
+        {isStandalone ? (
+          <p className="mt-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-900">
+            ✓ Ya estás usando Bodega La Esquina instalada como aplicación.
+          </p>
+        ) : installPromptAvailable && onTriggerInstall ? (
+          <button
+            type="button"
+            onClick={() => void onTriggerInstall()}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 py-3.5 text-sm font-extrabold text-white hover:bg-teal-800"
+          >
+            <Smartphone className="h-4 w-4" />
+            Instalar Bodega La Esquina ahora
+          </button>
+        ) : (
+          <div className="mt-2.5 space-y-1.5 text-xs text-zinc-700">
+            <p>
+              <strong>En Android (Chrome):</strong> Toca los 3 puntitos{" "}
+              <strong>⋮</strong> arriba a la derecha →{" "}
+              <strong>“Instalar aplicación”</strong> (si antes te salió error,
+              recarga la página una vez para tomar el nuevo ícono).
+            </p>
+            <p>
+              <strong>En iPhone (Safari):</strong> Toca el botón{" "}
+              <strong>Compartir</strong> abajo →{" "}
+              <strong>“Agregar a inicio”</strong>.
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* Auto-ordenar categorías de productos existentes */}
+      <section className="rounded-2xl border border-[#E8E5DC] bg-white p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-5 w-5 text-teal-700" />
+              <h3 className="text-base font-extrabold text-zinc-900">
+                Ordenar categorías automáticamente
+              </h3>
+            </div>
+            <p className="mt-1 text-xs text-zinc-600">
+              Revisa tus productos actuales y mueve automáticamente frutas,
+              bebidas, limpieza o golosinas que hayan quedado en Abarrotes.
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void handleAutoClassify()}
+          disabled={classifying}
+          className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-teal-700 bg-teal-50 py-3 text-sm font-extrabold text-teal-900 hover:bg-teal-100 disabled:opacity-60"
+        >
+          {classifying ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Sparkles className="h-4 w-4" />
+          )}
+          Ordenar categorías de mis {products.length} productos
+        </button>
+
+        {classifyMsg && (
+          <p className="mt-2.5 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">
+            {classifyMsg}
+          </p>
+        )}
+      </section>
 
       {/* Compartir bodega con mamá / familia */}
       {store && (
         <section className="rounded-2xl border border-teal-200 bg-teal-50/70 p-5">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h3 className="text-base font-extrabold text-teal-950">
-                Compartir acceso con tu mamá
-              </h3>
-              <p className="mt-1 text-xs text-teal-900/80">
-                Con este código pueden abrir la misma bodega en varios celulares
-                y ver los precios actualizados al instante.
-              </p>
-            </div>
+          <div>
+            <h3 className="text-base font-extrabold text-teal-950">
+              Compartir acceso con tu mamá
+            </h3>
+            <p className="mt-1 text-xs text-teal-900/80">
+              Con este código pueden abrir la misma bodega en otro celular o PC
+              y ver los precios actualizados al instante.
+            </p>
           </div>
 
           <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-teal-200 bg-white px-4 py-3">
             <div>
-              <span className="block text-[11px] font-bold tracking-wide text-zinc-400 uppercase">
+              <span className="block text-[11px] font-bold tracking-wide text-zinc-500 uppercase">
                 Código de invitación
               </span>
-              <span className="tabular-nums text-2xl font-extrabold tracking-widest text-teal-800">
+              <span className="tabular-nums text-2xl font-black tracking-widest text-teal-800">
                 {store.invite_code}
               </span>
             </div>
             <button
               type="button"
               onClick={() => void handleCopyCode()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-teal-800"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2.5 text-xs font-extrabold text-white hover:bg-teal-800"
             >
               {copied ? (
                 <>
@@ -208,7 +305,7 @@ export function SettingsView() {
           <button
             type="button"
             onClick={handleShareWhatsApp}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white transition hover:bg-emerald-700"
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white transition hover:bg-emerald-700"
           >
             <Share2 className="h-4 w-4" />
             Enviar enlace y código por WhatsApp
@@ -216,46 +313,13 @@ export function SettingsView() {
         </section>
       )}
 
-      {/* Instalar en el celular (PWA) */}
-      <section className="rounded-2xl border border-[#E8E5DC] bg-white p-5">
-        <div className="flex items-center gap-2">
-          <Smartphone className="h-5 w-5 text-teal-700" />
-          <h3 className="text-base font-extrabold text-zinc-900">
-            Instalar en el celular (como App)
-          </h3>
-        </div>
-
-        {installPrompt ? (
-          <button
-            type="button"
-            onClick={() => void handleInstallPwa()}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 py-3 text-sm font-bold text-white hover:bg-teal-800"
-          >
-            <Smartphone className="h-4 w-4" />
-            Instalar Bodega La Esquina ahora
-          </button>
-        ) : (
-          <div className="mt-2.5 space-y-1.5 text-xs text-zinc-600">
-            <p>
-              <strong>Android (Chrome):</strong> Toca los 3 puntitos arriba a la
-              derecha → <em>“Instalar aplicación”</em> o{" "}
-              <em>“Agregar a la pantalla principal”</em>.
-            </p>
-            <p>
-              <strong>iPhone (Safari):</strong> Toca el botón{" "}
-              <em>Compartir</em> abajo → <em>“Agregar a inicio”</em>.
-            </p>
-          </div>
-        )}
-      </section>
-
       {/* Nombre de la bodega */}
       {store && role === "owner" && (
         <section className="rounded-2xl border border-[#E8E5DC] bg-white p-5">
           <div className="mb-3 flex items-center gap-2">
             <Store className="h-5 w-5 text-teal-700" />
             <h3 className="text-base font-extrabold text-zinc-900">
-              Datos de la bodega
+              Nombre de la bodega
             </h3>
           </div>
           <form onSubmit={handleRenameStore} className="flex gap-2">
@@ -268,7 +332,7 @@ export function SettingsView() {
             <button
               type="submit"
               disabled={savingName}
-              className="rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+              className="rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-extrabold text-white hover:bg-teal-800 disabled:opacity-60"
             >
               {savedNameOk ? "Guardado" : "Guardar"}
             </button>
@@ -283,20 +347,20 @@ export function SettingsView() {
             <h3 className="text-base font-extrabold text-zinc-900">
               Respaldo y sincronización
             </h3>
-            <p className="text-xs text-zinc-500">
-              {products.length} productos guardados en la nube (Supabase)
+            <p className="text-xs text-zinc-600">
+              {products.length} productos guardados en la nube
             </p>
           </div>
           <button
             type="button"
             onClick={() => void refreshData()}
             disabled={syncing}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-2 text-xs font-extrabold text-zinc-700 hover:bg-zinc-50"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
             />
-            Sincronizar
+            Actualizar
           </button>
         </div>
 
@@ -304,15 +368,15 @@ export function SettingsView() {
           <button
             type="button"
             onClick={handleExportCsv}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-[#FAFAF7] py-2.5 text-xs font-bold text-zinc-800 hover:bg-zinc-100"
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-[#FAFAF7] py-2.5 text-xs font-extrabold text-zinc-800 hover:bg-zinc-100"
           >
             <Download className="h-4 w-4 text-teal-700" />
-            Exportar Excel (CSV)
+            Excel (CSV)
           </button>
           <button
             type="button"
             onClick={handleExportJson}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-[#FAFAF7] py-2.5 text-xs font-bold text-zinc-800 hover:bg-zinc-100"
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-[#FAFAF7] py-2.5 text-xs font-extrabold text-zinc-800 hover:bg-zinc-100"
           >
             <Download className="h-4 w-4 text-teal-700" />
             Respaldo JSON
@@ -320,10 +384,10 @@ export function SettingsView() {
         </div>
       </section>
 
-      {/* Próximos módulos escalables */}
+      {/* Próximos módulos */}
       <section className="rounded-2xl border border-[#E8E5DC] bg-white p-5">
-        <h3 className="text-sm font-extrabold tracking-wide text-zinc-500 uppercase">
-          Próximos módulos preparados en la arquitectura
+        <h3 className="text-xs font-extrabold tracking-wide text-zinc-500 uppercase">
+          Próximas funciones listas para conectar
         </h3>
         <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
           <div className="rounded-xl bg-[#FAFAF7] p-3">
@@ -331,7 +395,7 @@ export function SettingsView() {
             <p className="mt-1.5 text-xs font-extrabold text-zinc-900">
               Escáner QR / Barras
             </p>
-            <p className="mt-0.5 text-[11px] text-zinc-500">
+            <p className="mt-0.5 text-[11px] text-zinc-600">
               Campo de código ya listo en cada producto.
             </p>
           </div>
@@ -340,8 +404,8 @@ export function SettingsView() {
             <p className="mt-1.5 text-xs font-extrabold text-zinc-900">
               Fiados y Deudores
             </p>
-            <p className="mt-0.5 text-[11px] text-zinc-500">
-              Libreta de clientes, abonos y recordatorio WhatsApp.
+            <p className="mt-0.5 text-[11px] text-zinc-600">
+              Libreta de clientes y abonos.
             </p>
           </div>
           <div className="rounded-xl bg-[#FAFAF7] p-3">
@@ -349,7 +413,7 @@ export function SettingsView() {
             <p className="mt-1.5 text-xs font-extrabold text-zinc-900">
               Ventas del día
             </p>
-            <p className="mt-0.5 text-[11px] text-zinc-500">
+            <p className="mt-0.5 text-[11px] text-zinc-600">
               Control de Efectivo, Yape y Plin.
             </p>
           </div>
@@ -362,14 +426,14 @@ export function SettingsView() {
           <p className="truncate text-sm font-bold text-zinc-900">
             {user?.email}
           </p>
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-zinc-600">
             Rol: {role === "owner" ? "Administrador" : "Equipo de tienda"}
           </p>
         </div>
         <button
           type="button"
           onClick={() => void signOut()}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-bold text-red-700 hover:bg-red-100"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-extrabold text-red-700 hover:bg-red-100"
         >
           <LogOut className="h-4 w-4" />
           Salir

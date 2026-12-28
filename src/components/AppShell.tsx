@@ -1,14 +1,17 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
+  ArrowRight,
   Cloud,
   CloudOff,
+  Download,
   Loader2,
   Receipt,
   Search,
   Settings,
   Store,
+  X,
 } from "lucide-react";
 import { formatSoles } from "@/lib/pricing";
 import { useStore } from "@/modules/store/StoreContext";
@@ -21,10 +24,36 @@ import { SettingsView } from "@/modules/settings/SettingsView";
 
 type TabKey = "catalog" | "cart" | "settings";
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
 export function AppShell() {
   const { configured, loading, user, store, isOnline, syncing } = useStore();
   const { itemCount, total } = useCart();
   const [activeTab, setActiveTab] = useState<TabKey>("catalog");
+  const [installPrompt, setInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [dismissedInstall, setDismissedInstall] = useState(false);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener("beforeinstallprompt", handler);
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
+
+  async function handleInstallNow() {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === "accepted") {
+      setInstallPrompt(null);
+    }
+  }
 
   if (!configured) {
     return (
@@ -56,8 +85,8 @@ export function AppShell() {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#FAFAF7]">
         <Loader2 className="h-8 w-8 animate-spin text-teal-700" />
-        <p className="text-sm font-semibold text-zinc-600">
-          Cargando Bodega La Esquina...
+        <p className="text-sm font-bold text-zinc-700">
+          Abriendo Bodega La Esquina...
         </p>
       </div>
     );
@@ -73,7 +102,7 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-[#FAFAF7] md:flex-row">
-      {/* Barra lateral en PC / Tablet grande */}
+      {/* Barra lateral en PC / Tablet */}
       <aside className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:border-r md:border-[#E8E5DC] md:bg-white">
         <div className="flex items-center gap-3 border-b border-[#E8E5DC] px-5 py-4">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white shadow-xs">
@@ -83,16 +112,16 @@ export function AppShell() {
             <h1 className="truncate text-base font-extrabold text-zinc-900">
               {store.name}
             </h1>
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700">
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-700">
               {isOnline ? (
                 <>
                   <Cloud className="h-3 w-3" />
-                  {syncing ? "Sincronizando..." : "En vivo"}
+                  {syncing ? "Actualizando..." : "En línea"}
                 </>
               ) : (
                 <>
                   <CloudOff className="h-3 w-3 text-amber-600" />
-                  Modo sin internet
+                  Sin internet
                 </>
               )}
             </span>
@@ -103,31 +132,31 @@ export function AppShell() {
           <button
             type="button"
             onClick={() => setActiveTab("catalog")}
-            className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-bold transition ${
+            className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-extrabold transition ${
               activeTab === "catalog"
                 ? "bg-teal-50 text-teal-900"
-                : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
             }`}
           >
             <Search className="h-5 w-5" />
-            Catálogo y Precios
+            Buscar precios
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab("cart")}
-            className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-sm font-bold transition ${
+            className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-sm font-extrabold transition ${
               activeTab === "cart"
                 ? "bg-teal-50 text-teal-900"
-                : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
             }`}
           >
             <span className="flex items-center gap-3">
               <Receipt className="h-5 w-5" />
-              Cuenta rápida
+              Cuenta y vuelto
             </span>
             {itemCount > 0 && (
-              <span className="tabular-nums rounded-full bg-teal-700 px-2 py-0.5 text-xs font-extrabold text-white">
+              <span className="tabular-nums rounded-full bg-teal-700 px-2.5 py-0.5 text-xs font-extrabold text-white">
                 {formatSoles(total)}
               </span>
             )}
@@ -136,54 +165,66 @@ export function AppShell() {
           <button
             type="button"
             onClick={() => setActiveTab("settings")}
-            className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-bold transition ${
+            className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-extrabold transition ${
               activeTab === "settings"
                 ? "bg-teal-50 text-teal-900"
-                : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
             }`}
           >
             <Settings className="h-5 w-5" />
-            Ajustes y Código
+            Ajustes y App
           </button>
         </nav>
       </aside>
 
       {/* Cabecera móvil */}
-      <header className="flex items-center justify-between border-b border-[#E8E5DC] bg-white px-4 py-3 md:hidden">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white">
-            <Store className="h-5 w-5" />
+      <header className="border-b border-[#E8E5DC] bg-white px-4 py-2.5 md:hidden">
+        <div className="flex items-center justify-between">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white">
+              <Store className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-extrabold leading-tight text-zinc-950">
+                {store.name}
+              </h1>
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-700">
+                {isOnline ? (
+                  <>
+                    <Cloud className="h-3 w-3" />
+                    {syncing ? "Sincronizando..." : "En línea"}
+                  </>
+                ) : (
+                  <>
+                    <CloudOff className="h-3 w-3 text-amber-600" />
+                    Modo sin internet
+                  </>
+                )}
+              </span>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h1 className="truncate text-base font-extrabold leading-tight text-zinc-900">
-              {store.name}
-            </h1>
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700">
-              {isOnline ? (
-                <>
-                  <Cloud className="h-3 w-3" />
-                  {syncing ? "Sincronizando..." : "Sincronizado"}
-                </>
-              ) : (
-                <>
-                  <CloudOff className="h-3 w-3 text-amber-600" />
-                  Sin conexión
-                </>
-              )}
-            </span>
-          </div>
-        </div>
 
-        {itemCount > 0 && activeTab !== "cart" && (
-          <button
-            type="button"
-            onClick={() => setActiveTab("cart")}
-            className="tabular-nums inline-flex items-center gap-1.5 rounded-full bg-teal-700 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs"
-          >
-            <Receipt className="h-3.5 w-3.5" />
-            {formatSoles(total)}
-          </button>
-        )}
+          {installPrompt && !dismissedInstall && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => void handleInstallNow()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-extrabold text-white shadow-2xs"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Instalar App
+              </button>
+              <button
+                type="button"
+                aria-label="Ocultar aviso de instalación"
+                onClick={() => setDismissedInstall(true)}
+                className="rounded-lg p-1.5 text-zinc-400 hover:text-zinc-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
       </header>
 
       {/* Contenido principal */}
@@ -192,17 +233,51 @@ export function AppShell() {
         {activeTab === "cart" && (
           <CartView onGoToCatalog={() => setActiveTab("catalog")} />
         )}
-        {activeTab === "settings" && <SettingsView />}
+        {activeTab === "settings" && (
+          <SettingsView
+            installPromptAvailable={Boolean(installPrompt)}
+            onTriggerInstall={handleInstallNow}
+          />
+        )}
       </main>
 
-      {/* Navegación inferior en móvil */}
-      <nav className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#E8E5DC] bg-white/95 backdrop-blur-md md:hidden">
+      {/* Barra rápida de cuenta activa en celular (muy fácil de entender para cualquiera) */}
+      {itemCount > 0 && activeTab === "catalog" && (
+        <div className="fixed bottom-[70px] left-3.5 right-[132px] z-30 md:hidden">
+          <button
+            type="button"
+            onClick={() => setActiveTab("cart")}
+            className="flex min-h-[50px] w-full items-center justify-between gap-2 rounded-2xl bg-zinc-900 px-4 py-3 text-white shadow-lg shadow-zinc-950/25 active:scale-[0.99]"
+          >
+            <div className="min-w-0 text-left">
+              <span className="block text-[10px] font-bold tracking-wide text-zinc-300 uppercase">
+                Cuenta ({itemCount})
+              </span>
+              <span className="tabular-nums block truncate text-base font-black text-emerald-300">
+                {formatSoles(total)}
+              </span>
+            </div>
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-extrabold text-white">
+              Cobrar
+              <ArrowRight className="h-4 w-4" />
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Navegación inferior grande y clara en móvil */}
+      <nav
+        aria-label="Navegación principal"
+        className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#E2DDD0] bg-white/98 backdrop-blur-md md:hidden"
+      >
         <div className="mx-auto grid max-w-md grid-cols-3 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={() => setActiveTab("catalog")}
-            className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
-              activeTab === "catalog" ? "text-teal-800" : "text-zinc-500"
+            className={`flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-extrabold transition ${
+              activeTab === "catalog"
+                ? "bg-teal-50 text-teal-900"
+                : "text-zinc-600"
             }`}
           >
             <Search
@@ -210,14 +285,16 @@ export function AppShell() {
                 activeTab === "catalog" ? "stroke-[2.5]" : ""
               }`}
             />
-            Catálogo
+            Precios
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab("cart")}
-            className={`relative flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
-              activeTab === "cart" ? "text-teal-800" : "text-zinc-500"
+            className={`relative flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-extrabold transition ${
+              activeTab === "cart"
+                ? "bg-teal-50 text-teal-900"
+                : "text-zinc-600"
             }`}
           >
             <div className="relative">
@@ -227,7 +304,7 @@ export function AppShell() {
                 }`}
               />
               {itemCount > 0 && (
-                <span className="tabular-nums absolute -top-1.5 -right-3 flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-700 px-1 text-[10px] font-extrabold text-white">
+                <span className="tabular-nums absolute -top-1.5 -right-3.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-700 px-1 text-[10px] font-black text-white">
                   {itemCount}
                 </span>
               )}
@@ -238,8 +315,10 @@ export function AppShell() {
           <button
             type="button"
             onClick={() => setActiveTab("settings")}
-            className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
-              activeTab === "settings" ? "text-teal-800" : "text-zinc-500"
+            className={`flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-extrabold transition ${
+              activeTab === "settings"
+                ? "bg-teal-50 text-teal-900"
+                : "text-zinc-600"
             }`}
           >
             <Settings

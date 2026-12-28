@@ -37,6 +37,45 @@ export function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+/**
+ * Interpreta montos en soles escritos rápido en celular:
+ * acepta "4.50", "4,50", "S/ 4.50", "4 50" (espacio por punto) o "6".
+ */
+export function parseSolesInput(raw: string): number {
+  if (typeof raw !== "string") return NaN;
+  const cleaned = raw
+    .replace(/s\/\.?/gi, "")
+    .trim()
+    .replace(",", ".");
+
+  if (!cleaned) return NaN;
+
+  // Si escribió "4 50" olvidando el punto decimal
+  const spaceDecimal = cleaned.match(/^(\d+)\s+(\d{1,2})$/);
+  if (spaceDecimal) {
+    const whole = Number(spaceDecimal[1]);
+    const cents = spaceDecimal[2].padEnd(2, "0");
+    return roundMoney(whole + Number(cents) / 100);
+  }
+
+  const compact = cleaned.replace(/\s+/g, "");
+  if (!/^\d+(\.\d+)?$/.test(compact)) return NaN;
+  return roundMoney(Number(compact));
+}
+
+/**
+ * Limpia espacios repetidos y estandariza unidades pegadas o separadas
+ * sin alterar nombres propios (ej: "  Agua   San Luis  625ml " -> "Agua San Luis 625 mL").
+ */
+export function cleanProductName(raw: string): string {
+  if (typeof raw !== "string") return "";
+  return raw
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/(\d+(?:[.,]\d+)?)\s*ml\b/gi, "$1 mL")
+    .replace(/(\d+(?:[.,]\d+)?)\s*l\b/gi, "$1 L");
+}
+
 export function formatSoles(value: number): string {
   const safe = roundMoney(value);
   return `S/ ${safe.toFixed(2)}`;
@@ -54,10 +93,6 @@ export function saleTypeFromDisplayUnit(unit: DisplayUnit): SaleType {
   return "weight";
 }
 
-/**
- * Calcula el precio equivalente por 1 kg (1000 g) a partir del precio que
- * recuerda el bodeguero (ej. S/ 6.00 el 1/4 kg -> S/ 24.00 / kg).
- */
 export function calculatePricePerKg(
   displayPrice: number,
   displayUnit: DisplayUnit
@@ -68,37 +103,44 @@ export function calculatePricePerKg(
   return roundMoney((displayPrice * 1000) / grams);
 }
 
-/**
- * Obtiene el precio efectivo por kilo de un producto a granel.
- */
 export function getEffectivePricePerKg(
-  product: Pick<Product, "sale_type" | "display_unit" | "display_price" | "price_per_kg">
+  product: Pick<
+    Product,
+    "sale_type" | "display_unit" | "display_price" | "price_per_kg"
+  >
 ): number {
   if (product.sale_type !== "weight") return 0;
   if (product.price_per_kg !== null && Number.isFinite(product.price_per_kg)) {
     return Number(product.price_per_kg);
   }
-  return calculatePricePerKg(Number(product.display_price), product.display_unit) ?? 0;
+  return (
+    calculatePricePerKg(Number(product.display_price), product.display_unit) ??
+    0
+  );
 }
 
-/**
- * Calcula cuánto cobrar por un peso dado en gramos.
- */
 export function calculateWeightPrice(pricePerKg: number, grams: number): number {
-  if (!Number.isFinite(pricePerKg) || !Number.isFinite(grams) || grams <= 0 || pricePerKg < 0) {
+  if (
+    !Number.isFinite(pricePerKg) ||
+    !Number.isFinite(grams) ||
+    grams <= 0 ||
+    pricePerKg < 0
+  ) {
     return 0;
   }
   return roundMoney((pricePerKg * grams) / 1000);
 }
 
-/**
- * Calcula cuántos gramos pesar para un pedido del tipo "dame S/ 2.00 de azúcar".
- */
 export function calculateGramsForAmount(
   pricePerKg: number,
   amountSoles: number
 ): number {
-  if (!Number.isFinite(pricePerKg) || pricePerKg <= 0 || !Number.isFinite(amountSoles) || amountSoles <= 0) {
+  if (
+    !Number.isFinite(pricePerKg) ||
+    pricePerKg <= 0 ||
+    !Number.isFinite(amountSoles) ||
+    amountSoles <= 0
+  ) {
     return 0;
   }
   return Math.round((amountSoles / pricePerKg) * 1000);
@@ -110,7 +152,9 @@ export interface WeightReferenceRow {
   price: number;
 }
 
-export function getWeightReferenceTable(pricePerKg: number): WeightReferenceRow[] {
+export function getWeightReferenceTable(
+  pricePerKg: number
+): WeightReferenceRow[] {
   return WEIGHT_PRESET_GRAMS.map((preset) => ({
     label: preset.label,
     grams: preset.grams,
@@ -136,6 +180,7 @@ export function formatWeight(grams: number): string {
  * Normaliza texto para búsqueda rápida sin tildes ni mayúsculas.
  */
 export function normalizeSearch(text: string): string {
+  if (typeof text !== "string") return "";
   return text
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -144,8 +189,8 @@ export function normalizeSearch(text: string): string {
 }
 
 /**
- * Busca por múltiples palabras en nombre, marca/saco o código de barras.
- * Ej: "arroz verde" encuentra "Arroz Superior" con nota "Saco verde".
+ * Busca por múltiples palabras tolerando espacios olvidados o extras
+ * (ej: "pepsi500ml", "pepsi 500 ml" y "pepsi 500ml" encuentran "Gaseosa Pepsi 500mL").
  */
 export function matchesProductQuery(
   product: Pick<Product, "name" | "brand_or_note" | "barcode">,
@@ -157,9 +202,12 @@ export function matchesProductQuery(
   const haystack = normalizeSearch(
     [product.name, product.brand_or_note ?? "", product.barcode ?? ""].join(" ")
   );
+  const compactHaystack = haystack.replace(/\s+/g, "");
 
   const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
-  return tokens.every((token) => haystack.includes(token));
+  return tokens.every(
+    (token) => haystack.includes(token) || compactHaystack.includes(token)
+  );
 }
 
 export function formatRelativeUpdated(isoDate: string): string {

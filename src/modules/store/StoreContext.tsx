@@ -9,8 +9,19 @@ import React, {
   useState,
 } from "react";
 import type { User } from "@supabase/supabase-js";
-import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
-import { calculatePricePerKg, saleTypeFromDisplayUnit } from "@/lib/pricing";
+import {
+  createClient,
+  humanizeSupabaseError,
+  isSupabaseConfigured,
+  withNetworkRetry,
+} from "@/lib/supabase/client";
+import {
+  calculatePricePerKg,
+  cleanProductName,
+  normalizeSearch,
+  saleTypeFromDisplayUnit,
+} from "@/lib/pricing";
+import { detectCategoryForProduct } from "@/lib/categoryDetector";
 import type {
   Category,
   Product,
@@ -19,9 +30,10 @@ import type {
   StoreMember,
 } from "@/types/database";
 
-const CACHE_KEY = "bodega_la_esquina_cache_v1";
+const CACHE_KEY = "bodega_la_esquina_cache_v2";
 
 interface CachedSnapshot {
+  userId: string;
   store: Store;
   role: StoreMember["role"];
   categories: Category[];
@@ -45,8 +57,10 @@ interface StoreContextValue {
   joinStoreByCode: (inviteCode: string) => Promise<void>;
   updateStoreName: (name: string) => Promise<void>;
   createProduct: (input: ProductInput) => Promise<Product>;
+  createBulkProducts: (inputs: ProductInput[]) => Promise<number>;
   updateProduct: (id: string, input: ProductInput) => Promise<Product>;
   deleteProduct: (id: string) => Promise<void>;
+  autoClassifyExistingProducts: () => Promise<number>;
   createCategory: (name: string, icon?: string) => Promise<Category>;
   signOut: () => Promise<void>;
 }
@@ -58,21 +72,26 @@ function normalizeProductRow(row: Record<string, unknown>): Product {
     id: String(row.id),
     store_id: String(row.store_id),
     category_id: row.category_id ? String(row.category_id) : null,
-    name: String(row.name),
+    name: String(row.name ?? ""),
     brand_or_note: row.brand_or_note ? String(row.brand_or_note) : null,
     sale_type: row.sale_type as Product["sale_type"],
     display_unit: row.display_unit as Product["display_unit"],
-    display_price: Number(row.display_price),
-    price_per_kg: row.price_per_kg !== null && row.price_per_kg !== undefined
-      ? Number(row.price_per_kg)
-      : null,
+    display_price: Number(row.display_price ?? 0),
+    price_per_kg:
+      row.price_per_kg !== null && row.price_per_kg !== undefined
+        ? Number(row.price_per_kg)
+        : null,
     barcode: row.barcode ? String(row.barcode) : null,
     image_url: row.image_url ? String(row.image_url) : null,
     is_active: Boolean(row.is_active),
-    created_at: String(row.created_at),
-    updated_at: String(row.updated_at),
+    created_at: String(row.created_at ?? new Date().toISOString()),
+    updated_at: String(row.updated_at ?? new Date().toISOString()),
     updated_by: row.updated_by ? String(row.updated_by) : null,
   };
+}
+
+function sortProductsEs(list: Product[]): Product[] {
+  return [...list].sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
 
 function saveCache(snapshot: CachedSnapshot) {
@@ -126,109 +145,124 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const loadStoreForUser = useCallback(async (currentUser: User | null) => {
-    if (!configured) {
-      setLoading(false);
-      return;
-    }
+  // Mantener caché local sincronizada cuando cambian productos o categorías en memoria
+  useEffect(() => {
+    if (!user || !store || !role) return;
+    saveCache({
+      userId: user.id,
+      store,
+      role,
+      categories,
+      products,
+      savedAt: new Date().toISOString(),
+    });
+  }, [user, store, role, categories, products]);
 
-    if (!currentUser) {
-      setStore(null);
-      setRole(null);
-      setCategories([]);
-      setProducts([]);
-      setError(null);
-      setLoading(false);
-      return;
-    }
+  const loadStoreForUser = useCallback(
+    async (currentUser: User | null) => {
+      if (!configured) {
+        setLoading(false);
+        return;
+      }
 
-    setSyncing(true);
-    setError(null);
-
-    try {
-      const supabase = createClient();
-
-      const { data: membership, error: memberError } = await supabase
-        .from("store_members")
-        .select("store_id, role, stores(id, name, currency, invite_code, created_at)")
-        .eq("user_id", currentUser.id)
-        .order("created_at", { ascending: true })
-        .limit(1)
-        .maybeSingle();
-
-      if (memberError) throw memberError;
-
-      if (!membership || !membership.stores) {
+      if (!currentUser) {
         setStore(null);
         setRole(null);
         setCategories([]);
         setProducts([]);
+        setError(null);
         setLoading(false);
-        setSyncing(false);
         return;
       }
 
-      const rawStore = Array.isArray(membership.stores)
-        ? membership.stores[0]
-        : membership.stores;
-      const activeStore = rawStore as Store;
-      const activeRole = membership.role as StoreMember["role"];
-
-      const [catRes, prodRes] = await Promise.all([
-        supabase
-          .from("categories")
-          .select("*")
-          .eq("store_id", activeStore.id)
-          .order("sort_order", { ascending: true })
-          .order("name", { ascending: true }),
-        supabase
-          .from("products")
-          .select("*")
-          .eq("store_id", activeStore.id)
-          .eq("is_active", true)
-          .order("name", { ascending: true }),
-      ]);
-
-      if (catRes.error) throw catRes.error;
-      if (prodRes.error) throw prodRes.error;
-
-      const loadedCategories = (catRes.data ?? []) as Category[];
-      const loadedProducts = (prodRes.data ?? []).map((row) =>
-        normalizeProductRow(row as Record<string, unknown>)
-      );
-
-      setStore(activeStore);
-      setRole(activeRole);
-      setCategories(loadedCategories);
-      setProducts(loadedProducts);
-
-      saveCache({
-        store: activeStore,
-        role: activeRole,
-        categories: loadedCategories,
-        products: loadedProducts,
-        savedAt: new Date().toISOString(),
-      });
-    } catch (err) {
+      // Hidratación instantánea desde caché local para que la app abra en <50 ms
       const cached = readCache();
-      if (cached) {
-        setStore(cached.store);
-        setRole(cached.role);
-        setCategories(cached.categories);
-        setProducts(cached.products);
-        setError("Sin conexión: mostrando precios guardados en tu teléfono.");
-      } else {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "No se pudieron cargar los datos de la bodega."
-        );
+      if (cached && cached.userId === currentUser.id) {
+        setStore((prev) => prev ?? cached.store);
+        setRole((prev) => prev ?? cached.role);
+        setCategories((prev) => (prev.length > 0 ? prev : cached.categories));
+        setProducts((prev) => (prev.length > 0 ? prev : cached.products));
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
-      setSyncing(false);
-    }
-  }, [configured]);
+
+      setSyncing(true);
+      setError(null);
+
+      try {
+        const supabase = createClient();
+
+        const { data: membership, error: memberError } = await supabase
+          .from("store_members")
+          .select(
+            "store_id, role, stores(id, name, currency, invite_code, created_at)"
+          )
+          .eq("user_id", currentUser.id)
+          .order("created_at", { ascending: true })
+          .limit(1)
+          .maybeSingle();
+
+        if (memberError) throw memberError;
+
+        if (!membership || !membership.stores) {
+          setStore(null);
+          setRole(null);
+          setCategories([]);
+          setProducts([]);
+          setLoading(false);
+          setSyncing(false);
+          return;
+        }
+
+        const rawStore = Array.isArray(membership.stores)
+          ? membership.stores[0]
+          : membership.stores;
+        const activeStore = rawStore as Store;
+        const activeRole = membership.role as StoreMember["role"];
+
+        const [catRes, prodRes] = await Promise.all([
+          supabase
+            .from("categories")
+            .select("*")
+            .eq("store_id", activeStore.id)
+            .order("sort_order", { ascending: true })
+            .order("name", { ascending: true }),
+          supabase
+            .from("products")
+            .select("*")
+            .eq("store_id", activeStore.id)
+            .eq("is_active", true)
+            .order("name", { ascending: true }),
+        ]);
+
+        if (catRes.error) throw catRes.error;
+        if (prodRes.error) throw prodRes.error;
+
+        const loadedCategories = (catRes.data ?? []) as Category[];
+        const loadedProducts = sortProductsEs(
+          (prodRes.data ?? []).map((row) =>
+            normalizeProductRow(row as Record<string, unknown>)
+          )
+        );
+
+        setStore(activeStore);
+        setRole(activeRole);
+        setCategories(loadedCategories);
+        setProducts(loadedProducts);
+      } catch (err) {
+        if (cached && cached.userId === currentUser.id) {
+          setError(
+            "Modo sin internet: mostrando los precios guardados en tu celular."
+          );
+        } else {
+          setError(humanizeSupabaseError(err));
+        }
+      } finally {
+        setLoading(false);
+        setSyncing(false);
+      }
+    },
+    [configured]
+  );
 
   useEffect(() => {
     if (!configured) {
@@ -243,8 +277,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .getUser()
       .then(({ data }) => {
         if (!mounted) return;
-        setUser(data.user ?? null);
-        return loadStoreForUser(data.user ?? null);
+        const nextUser = data.user ?? null;
+        setUser(nextUser);
+        return loadStoreForUser(nextUser);
       })
       .catch(() => {
         if (!mounted) return;
@@ -260,10 +295,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       const nextUser = session?.user ?? null;
       setUser(nextUser);
-      void loadStoreForUser(nextUser);
+      if (
+        event === "SIGNED_IN" ||
+        event === "SIGNED_OUT" ||
+        event === "USER_UPDATED"
+      ) {
+        void loadStoreForUser(nextUser);
+      }
     });
 
     return () => {
@@ -272,7 +313,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, [configured, loadStoreForUser]);
 
-  // Suscripción en tiempo real para sincronizar entre celulares
+  // Sincronización Realtime INCREMENTAL (sin recargar toda la tabla ni trabar la pantalla)
   useEffect(() => {
     if (!configured || !store?.id) return;
 
@@ -287,8 +328,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           table: "products",
           filter: `store_id=eq.${store.id}`,
         },
-        () => {
-          void loadStoreForUser(user);
+        (payload) => {
+          if (payload.eventType === "DELETE") {
+            const oldId = (payload.old as { id?: string })?.id;
+            if (oldId) {
+              setProducts((prev) => prev.filter((p) => p.id !== oldId));
+            }
+            return;
+          }
+
+          if (payload.new && typeof payload.new === "object") {
+            const incoming = normalizeProductRow(
+              payload.new as Record<string, unknown>
+            );
+            setProducts((prev) => {
+              if (!incoming.is_active) {
+                return prev.filter((p) => p.id !== incoming.id);
+              }
+              const exists = prev.some((p) => p.id === incoming.id);
+              const next = exists
+                ? prev.map((p) => (p.id === incoming.id ? incoming : p))
+                : [...prev, incoming];
+              return sortProductsEs(next);
+            });
+          }
         }
       )
       .on(
@@ -299,8 +362,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           table: "categories",
           filter: `store_id=eq.${store.id}`,
         },
-        () => {
-          void loadStoreForUser(user);
+        (payload) => {
+          if (payload.eventType === "INSERT" && payload.new) {
+            const cat = payload.new as Category;
+            setCategories((prev) =>
+              prev.some((c) => c.id === cat.id) ? prev : [...prev, cat]
+            );
+          } else if (payload.eventType === "UPDATE" && payload.new) {
+            const cat = payload.new as Category;
+            setCategories((prev) =>
+              prev.map((c) => (c.id === cat.id ? cat : c))
+            );
+          } else if (payload.eventType === "DELETE" && payload.old) {
+            const oldId = (payload.old as { id?: string }).id;
+            setCategories((prev) => prev.filter((c) => c.id !== oldId));
+          }
         }
       )
       .subscribe();
@@ -308,7 +384,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [configured, store?.id, user, loadStoreForUser]);
+  }, [configured, store?.id]);
 
   const refreshData = useCallback(async () => {
     await loadStoreForUser(user);
@@ -316,15 +392,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const createStore = useCallback(
     async (name: string, withSamples: boolean) => {
-      const supabase = createClient();
-      const { error: rpcError } = await supabase.rpc(
-        "create_store_with_defaults",
-        {
-          p_name: name.trim() || "Bodega La Esquina",
-          p_with_samples: withSamples,
-        }
-      );
-      if (rpcError) throw new Error(rpcError.message);
+      await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { error: rpcError } = await supabase.rpc(
+          "create_store_with_defaults",
+          {
+            p_name: name.trim() || "Bodega La Esquina",
+            p_with_samples: withSamples,
+          }
+        );
+        if (rpcError) throw new Error(rpcError.message);
+      });
       await loadStoreForUser(user);
     },
     [loadStoreForUser, user]
@@ -332,14 +410,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const joinStoreByCode = useCallback(
     async (inviteCode: string) => {
-      const supabase = createClient();
-      const { error: rpcError } = await supabase.rpc(
-        "join_store_by_invite_code",
-        {
-          p_invite_code: inviteCode.trim(),
-        }
-      );
-      if (rpcError) throw new Error(rpcError.message);
+      await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { error: rpcError } = await supabase.rpc(
+          "join_store_by_invite_code",
+          {
+            p_invite_code: inviteCode.trim(),
+          }
+        );
+        if (rpcError) throw new Error(rpcError.message);
+      });
       await loadStoreForUser(user);
     },
     [loadStoreForUser, user]
@@ -348,14 +428,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const updateStoreName = useCallback(
     async (name: string) => {
       if (!store) return;
-      const supabase = createClient();
       const clean = name.trim();
       if (!clean) throw new Error("El nombre no puede estar vacío.");
-      const { error: updateErr } = await supabase
-        .from("stores")
-        .update({ name: clean })
-        .eq("id", store.id);
-      if (updateErr) throw new Error(updateErr.message);
+      await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { error: updateErr } = await supabase
+          .from("stores")
+          .update({ name: clean })
+          .eq("id", store.id);
+        if (updateErr) throw new Error(updateErr.message);
+      });
       setStore((prev) => (prev ? { ...prev, name: clean } : prev));
     },
     [store]
@@ -364,7 +446,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const createProduct = useCallback(
     async (input: ProductInput): Promise<Product> => {
       if (!store) throw new Error("No hay una bodega activa.");
-      const supabase = createClient();
+
+      const cleanName = cleanProductName(input.name);
+      if (!cleanName) throw new Error("Escribe el nombre del producto.");
 
       const saleType = saleTypeFromDisplayUnit(input.display_unit);
       const pricePerKg = calculatePricePerKg(
@@ -372,36 +456,116 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         input.display_unit
       );
 
-      const { data, error: insertErr } = await supabase
-        .from("products")
-        .insert({
+      // Si no se especificó categoría, detectarla automáticamente
+      const resolvedCategoryId =
+        input.category_id ||
+        detectCategoryForProduct(
+          cleanName,
+          input.brand_or_note ?? "",
+          categories
+        ).category?.id ||
+        null;
+
+      const created = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: insertErr } = await supabase
+          .from("products")
+          .insert({
+            store_id: store.id,
+            category_id: resolvedCategoryId,
+            name: cleanName,
+            brand_or_note: input.brand_or_note?.trim() || null,
+            sale_type: saleType,
+            display_unit: input.display_unit,
+            display_price: input.display_price,
+            price_per_kg: pricePerKg,
+            barcode: input.barcode?.trim() || null,
+          })
+          .select("*")
+          .single();
+
+        if (insertErr) throw new Error(insertErr.message);
+        if (!data) throw new Error("No se recibió confirmación del servidor.");
+        return normalizeProductRow(data as Record<string, unknown>);
+      });
+
+      setProducts((prev) => {
+        const exists = prev.some((p) => p.id === created.id);
+        const next = exists
+          ? prev.map((p) => (p.id === created.id ? created : p))
+          : [...prev, created];
+        return sortProductsEs(next);
+      });
+      return created;
+    },
+    [store, categories]
+  );
+
+  const createBulkProducts = useCallback(
+    async (inputs: ProductInput[]): Promise<number> => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      if (inputs.length === 0) return 0;
+
+      const rows = inputs.map((input) => {
+        const cleanName = cleanProductName(input.name);
+        const saleType = saleTypeFromDisplayUnit(input.display_unit);
+        const pricePerKg = calculatePricePerKg(
+          input.display_price,
+          input.display_unit
+        );
+        const resolvedCategoryId =
+          input.category_id ||
+          detectCategoryForProduct(
+            cleanName,
+            input.brand_or_note ?? "",
+            categories
+          ).category?.id ||
+          null;
+
+        return {
           store_id: store.id,
-          category_id: input.category_id || null,
-          name: input.name.trim(),
+          category_id: resolvedCategoryId,
+          name: cleanName,
           brand_or_note: input.brand_or_note?.trim() || null,
           sale_type: saleType,
           display_unit: input.display_unit,
           display_price: input.display_price,
           price_per_kg: pricePerKg,
           barcode: input.barcode?.trim() || null,
-        })
-        .select("*")
-        .single();
+        };
+      });
 
-      if (insertErr) throw new Error(insertErr.message);
-      const created = normalizeProductRow(data as Record<string, unknown>);
-      setProducts((prev) =>
-        [...prev, created].sort((a, b) => a.name.localeCompare(b.name, "es"))
-      );
-      return created;
+      const createdRows = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: bulkErr } = await supabase
+          .from("products")
+          .insert(rows)
+          .select("*");
+        if (bulkErr) throw new Error(bulkErr.message);
+        return (data ?? []).map((r) =>
+          normalizeProductRow(r as Record<string, unknown>)
+        );
+      });
+
+      setProducts((prev) => {
+        const byId = new Map(prev.map((p) => [p.id, p]));
+        for (const item of createdRows) {
+          byId.set(item.id, item);
+        }
+        return sortProductsEs(Array.from(byId.values()));
+      });
+
+      return createdRows.length;
     },
-    [store]
+    [store, categories]
   );
 
   const updateProduct = useCallback(
     async (id: string, input: ProductInput): Promise<Product> => {
       if (!store) throw new Error("No hay una bodega activa.");
-      const supabase = createClient();
+
+      const cleanName = cleanProductName(input.name);
+      if (!cleanName) throw new Error("Escribe el nombre del producto.");
 
       const saleType = saleTypeFromDisplayUnit(input.display_unit);
       const pricePerKg = calculatePricePerKg(
@@ -409,29 +573,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         input.display_unit
       );
 
-      const { data, error: updateErr } = await supabase
-        .from("products")
-        .update({
-          category_id: input.category_id || null,
-          name: input.name.trim(),
-          brand_or_note: input.brand_or_note?.trim() || null,
-          sale_type: saleType,
-          display_unit: input.display_unit,
-          display_price: input.display_price,
-          price_per_kg: pricePerKg,
-          barcode: input.barcode?.trim() || null,
-        })
-        .eq("id", id)
-        .eq("store_id", store.id)
-        .select("*")
-        .single();
+      const updated = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: updateErr } = await supabase
+          .from("products")
+          .update({
+            category_id: input.category_id || null,
+            name: cleanName,
+            brand_or_note: input.brand_or_note?.trim() || null,
+            sale_type: saleType,
+            display_unit: input.display_unit,
+            display_price: input.display_price,
+            price_per_kg: pricePerKg,
+            barcode: input.barcode?.trim() || null,
+          })
+          .eq("id", id)
+          .eq("store_id", store.id)
+          .select("*")
+          .single();
 
-      if (updateErr) throw new Error(updateErr.message);
-      const updated = normalizeProductRow(data as Record<string, unknown>);
+        if (updateErr) throw new Error(updateErr.message);
+        if (!data) throw new Error("No se pudo actualizar el producto.");
+        return normalizeProductRow(data as Record<string, unknown>);
+      });
+
       setProducts((prev) =>
-        prev
-          .map((p) => (p.id === id ? updated : p))
-          .sort((a, b) => a.name.localeCompare(b.name, "es"))
+        sortProductsEs(prev.map((p) => (p.id === id ? updated : p)))
       );
       return updated;
     },
@@ -441,34 +608,97 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const deleteProduct = useCallback(
     async (id: string) => {
       if (!store) throw new Error("No hay una bodega activa.");
-      const supabase = createClient();
-      const { error: delErr } = await supabase
-        .from("products")
-        .update({ is_active: false })
-        .eq("id", id)
-        .eq("store_id", store.id);
-      if (delErr) throw new Error(delErr.message);
+      await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { error: delErr } = await supabase
+          .from("products")
+          .update({ is_active: false })
+          .eq("id", id)
+          .eq("store_id", store.id);
+        if (delErr) throw new Error(delErr.message);
+      });
       setProducts((prev) => prev.filter((p) => p.id !== id));
     },
     [store]
   );
 
+  const autoClassifyExistingProducts = useCallback(async (): Promise<number> => {
+    if (!store || categories.length === 0) return 0;
+
+    // Reclasificar productos que quedaron por defecto en Abarrotes, Otros o sin categoría
+    // cuando el detector automático tiene una coincidencia clara (confident = true).
+    const defaultCategoryIds = new Set(
+      categories
+        .filter((c) => {
+          const n = normalizeSearch(c.name);
+          return n.includes("abarrote") || n.includes("otro");
+        })
+        .map((c) => c.id)
+    );
+
+    const updates: { id: string; category_id: string }[] = [];
+    for (const p of products) {
+      if (p.category_id && !defaultCategoryIds.has(p.category_id)) continue;
+      const detected = detectCategoryForProduct(
+        p.name,
+        p.brand_or_note ?? "",
+        categories
+      );
+      if (
+        detected.confident &&
+        detected.category &&
+        detected.category.id !== p.category_id
+      ) {
+        updates.push({ id: p.id, category_id: detected.category.id });
+      }
+    }
+
+    if (updates.length === 0) return 0;
+
+    const supabase = createClient();
+    await Promise.all(
+      updates.map((u) =>
+        withNetworkRetry(async () => {
+          const { error: err } = await supabase
+            .from("products")
+            .update({ category_id: u.category_id })
+            .eq("id", u.id)
+            .eq("store_id", store.id);
+          if (err) throw new Error(err.message);
+        })
+      )
+    );
+
+    const updateMap = new Map(updates.map((u) => [u.id, u.category_id]));
+    setProducts((prev) =>
+      prev.map((p) =>
+        updateMap.has(p.id)
+          ? { ...p, category_id: updateMap.get(p.id) ?? p.category_id }
+          : p
+      )
+    );
+
+    return updates.length;
+  }, [store, categories, products]);
+
   const createCategory = useCallback(
     async (name: string, icon = "📦"): Promise<Category> => {
       if (!store) throw new Error("No hay una bodega activa.");
-      const supabase = createClient();
-      const { data, error: catErr } = await supabase
-        .from("categories")
-        .insert({
-          store_id: store.id,
-          name: name.trim(),
-          icon,
-          sort_order: categories.length + 1,
-        })
-        .select("*")
-        .single();
-      if (catErr) throw new Error(catErr.message);
-      const created = data as Category;
+      const created = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: catErr } = await supabase
+          .from("categories")
+          .insert({
+            store_id: store.id,
+            name: name.trim(),
+            icon,
+            sort_order: categories.length + 1,
+          })
+          .select("*")
+          .single();
+        if (catErr) throw new Error(catErr.message);
+        return data as Category;
+      });
       setCategories((prev) => [...prev, created]);
       return created;
     },
@@ -504,8 +734,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       joinStoreByCode,
       updateStoreName,
       createProduct,
+      createBulkProducts,
       updateProduct,
       deleteProduct,
+      autoClassifyExistingProducts,
       createCategory,
       signOut,
     }),
@@ -525,8 +757,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       joinStoreByCode,
       updateStoreName,
       createProduct,
+      createBulkProducts,
       updateProduct,
       deleteProduct,
+      autoClassifyExistingProducts,
       createCategory,
       signOut,
     ]
