@@ -14,6 +14,7 @@ import {
   Receipt,
   RotateCcw,
   Save,
+  Smartphone,
   Sparkles,
   Trash2,
   User,
@@ -188,10 +189,10 @@ export function CartView({
     <div className="mx-auto max-w-2xl px-4 pt-4 pb-28 md:pb-10">
       <div className="mb-4 flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-extrabold text-zinc-900">
+          <h2 className="text-xl font-extrabold text-zinc-900 dark:text-slate-100">
             Cuenta del cliente
           </h2>
-          <p className="text-xs font-medium text-zinc-600">
+          <p className="text-xs font-medium text-zinc-600 dark:text-slate-400">
             Toca cualquier precio si necesitas rebajarlo solo para esta venta
           </p>
         </div>
@@ -200,7 +201,7 @@ export function CartView({
           <button
             type="button"
             onClick={() => setConfirmClear(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-extrabold text-zinc-700 hover:bg-zinc-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-extrabold text-zinc-700 hover:bg-zinc-50 dark:border-[#2B3B4B] dark:bg-[#131C24] dark:text-slate-200 dark:hover:bg-[#1A2631]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Vaciar
@@ -213,24 +214,26 @@ export function CartView({
         <div
           className={`mb-4 rounded-2xl border p-4 ${
             lastSavedDebtorId
-              ? "border-amber-300 bg-amber-50"
-              : "border-emerald-300 bg-emerald-50"
+              ? "border-amber-300 bg-amber-50 dark:border-amber-700/60 dark:bg-amber-950/50"
+              : "border-emerald-300 bg-emerald-50 dark:border-emerald-800/60 dark:bg-emerald-950/50"
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <CheckCircle2
                 className={`mt-0.5 h-5 w-5 shrink-0 ${
-                  lastSavedDebtorId ? "text-amber-700" : "text-emerald-700"
+                  lastSavedDebtorId
+                    ? "text-amber-700 dark:text-amber-400"
+                    : "text-emerald-700 dark:text-emerald-400"
                 }`}
               />
               <div>
-                <p className="text-sm font-extrabold text-zinc-950">
+                <p className="text-sm font-extrabold text-zinc-950 dark:text-slate-100">
                   {lastSavedDebtorId
                     ? `¡Productos apuntados en la hoja de fiado de ${lastSavedSale.customer_name}!`
                     : "¡Cuenta guardada en el historial!"}
                 </p>
-                <p className="mt-0.5 text-xs font-semibold text-zinc-700">
+                <p className="mt-0.5 text-xs font-semibold text-zinc-700 dark:text-slate-300">
                   Total registrado:{" "}
                   <strong>{formatSoles(lastSavedSale.total)}</strong>
                 </p>
@@ -250,7 +253,7 @@ export function CartView({
               <button
                 type="button"
                 onClick={() => setShowSavedModal(true)}
-                className="shrink-0 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-emerald-800"
+                className="shrink-0 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-emerald-800 dark:bg-emerald-600"
               >
                 Ver boleta
               </button>
@@ -260,15 +263,15 @@ export function CartView({
       )}
 
       {confirmClear && (
-        <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-3.5">
-          <span className="text-sm font-bold text-amber-950">
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 dark:border-amber-700/60 dark:bg-amber-950/60">
+          <span className="text-sm font-bold text-amber-950 dark:text-amber-200">
             ¿Vaciar la cuenta sin guardarla?
           </span>
           <div className="flex shrink-0 gap-2">
             <button
               type="button"
               onClick={() => setConfirmClear(false)}
-              className="rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-zinc-700"
+              className="rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-zinc-700 dark:bg-[#131C24] dark:text-slate-200"
             >
               No
             </button>
@@ -284,21 +287,21 @@ export function CartView({
       )}
 
       {items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-50 text-teal-700">
+        <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center dark:border-[#2B3B4B] dark:bg-[#131C24]">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-50 text-teal-700 dark:bg-teal-950 dark:text-teal-400">
             <Receipt className="h-6 w-6" />
           </div>
-          <p className="text-base font-bold text-zinc-800">
+          <p className="text-base font-bold text-zinc-800 dark:text-slate-100">
             Lista para una nueva cuenta
           </p>
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="mt-1 text-sm text-zinc-500 dark:text-slate-400">
             Suma productos desde Precios o revisa tus cuentas y fiados.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2.5">
             <button
               type="button"
               onClick={onGoToCatalog}
-              className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-3 text-sm font-extrabold text-white hover:bg-teal-800"
+              className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-3 text-sm font-extrabold text-white hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500"
             >
               <ArrowLeft className="h-4 w-4" />
               Ir a buscar precios
@@ -306,7 +309,7 @@ export function CartView({
             <button
               type="button"
               onClick={onGoToHistory}
-              className="inline-flex items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm font-extrabold text-zinc-800 hover:bg-zinc-50"
+              className="inline-flex items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm font-extrabold text-zinc-800 hover:bg-zinc-50 dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-200"
             >
               Ver cuentas pasadas
             </button>
@@ -315,7 +318,7 @@ export function CartView({
       ) : (
         <div className="space-y-4">
           {/* Lista de ítems */}
-          <div className="divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-[#E8E5DC] bg-white shadow-2xs">
+          <div className="divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-[#E8E5DC] bg-white shadow-2xs dark:divide-[#202D3A] dark:border-[#243240] dark:bg-[#131C24]">
             {items.map((item) => {
               const isEditingThis = editingLineId === item.lineId;
               const isDiscountLine =
@@ -331,12 +334,14 @@ export function CartView({
                     <div className="min-w-0 flex-1">
                       <p
                         className={`truncate text-base font-extrabold ${
-                          isDiscountLine ? "text-amber-800" : "text-zinc-950"
+                          isDiscountLine
+                            ? "text-amber-800 dark:text-amber-300"
+                            : "text-zinc-950 dark:text-slate-100"
                         }`}
                       >
                         {item.name}
                       </p>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-zinc-500">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-zinc-500 dark:text-slate-400">
                         <span>
                           {item.detailLabel}
                           {item.brandOrNote ? ` · ${item.brandOrNote}` : ""}
@@ -345,7 +350,7 @@ export function CartView({
                           <button
                             type="button"
                             onClick={() => resetLineSubtotal(item.lineId)}
-                            className="font-bold text-amber-700 underline underline-offset-2"
+                            className="font-bold text-amber-700 underline underline-offset-2 dark:text-amber-400"
                           >
                             Restaurar ({formatSoles(item.originalSubtotal)})
                           </button>
@@ -355,23 +360,23 @@ export function CartView({
 
                     <div className="flex shrink-0 items-center gap-2">
                       {canIncrement ? (
-                        <div className="flex items-center rounded-xl border border-zinc-200 bg-[#FAFAF7]">
+                        <div className="flex items-center rounded-xl border border-zinc-200 bg-[#FAFAF7] dark:border-[#2B3B4B] dark:bg-[#1A2631]">
                           <button
                             type="button"
                             onClick={() => decrementItem(item.lineId)}
                             aria-label="Restar 1"
-                            className="p-2 text-zinc-700 hover:text-teal-800"
+                            className="p-2 text-zinc-700 hover:text-teal-800 dark:text-slate-300 dark:hover:text-teal-300"
                           >
                             <Minus className="h-4 w-4" />
                           </button>
-                          <span className="tabular-nums min-w-[26px] text-center text-sm font-extrabold text-zinc-900">
+                          <span className="tabular-nums min-w-[26px] text-center text-sm font-extrabold text-zinc-900 dark:text-slate-100">
                             {item.quantity}
                           </span>
                           <button
                             type="button"
                             onClick={() => incrementItem(item.lineId)}
                             aria-label="Sumar 1"
-                            className="p-2 text-zinc-700 hover:text-teal-800"
+                            className="p-2 text-zinc-700 hover:text-teal-800 dark:text-slate-300 dark:hover:text-teal-300"
                           >
                             <Plus className="h-4 w-4" />
                           </button>
@@ -381,7 +386,7 @@ export function CartView({
                           type="button"
                           onClick={() => removeItem(item.lineId)}
                           aria-label="Quitar de la cuenta"
-                          className="rounded-xl p-2 text-zinc-400 hover:bg-red-50 hover:text-red-600"
+                          className="rounded-xl p-2 text-zinc-400 hover:bg-red-50 hover:text-red-600 dark:text-slate-500 dark:hover:bg-red-950/50 dark:hover:text-red-400"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -394,22 +399,24 @@ export function CartView({
                             startEditPrice(item.lineId, item.subtotal)
                           }
                           title="Toca para ajustar el precio solo en esta venta"
-                          className="group flex flex-col items-end rounded-xl px-2 py-1 text-right transition hover:bg-amber-50"
+                          className="group flex flex-col items-end rounded-xl px-2 py-1 text-right transition hover:bg-amber-50 dark:hover:bg-amber-950/40"
                         >
                           {item.originalSubtotal !== undefined && (
-                            <span className="tabular-nums text-[11px] font-semibold text-zinc-400 line-through">
+                            <span className="tabular-nums text-[11px] font-semibold text-zinc-400 line-through dark:text-slate-500">
                               {formatSoles(item.originalSubtotal)}
                             </span>
                           )}
-                          <span className="tabular-nums inline-flex items-center gap-1 text-base font-black text-teal-800">
+                          <span className="tabular-nums inline-flex items-center gap-1 text-base font-black text-teal-800 dark:text-teal-300">
                             {formatSoles(item.subtotal)}
-                            <Pencil className="h-3 w-3 text-zinc-400 group-hover:text-amber-700" />
+                            <Pencil className="h-3 w-3 text-zinc-400 group-hover:text-amber-700 dark:text-slate-500 dark:group-hover:text-amber-400" />
                           </span>
                         </button>
                       ) : (
                         <span
                           className={`tabular-nums min-w-[78px] text-right text-base font-black ${
-                            isDiscountLine ? "text-amber-700" : "text-teal-800"
+                            isDiscountLine
+                              ? "text-amber-700 dark:text-amber-400"
+                              : "text-teal-800 dark:text-teal-300"
                           }`}
                         >
                           {item.subtotal < 0
@@ -421,12 +428,12 @@ export function CartView({
                   </div>
 
                   {isEditingThis && (
-                    <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-2.5">
-                      <span className="text-xs font-bold text-amber-950">
+                    <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-2.5 dark:border-amber-700/60 dark:bg-amber-950/50">
+                      <span className="text-xs font-bold text-amber-950 dark:text-amber-200">
                         Cobrar solo hoy:
                       </span>
                       <div className="relative flex-1">
-                        <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs font-extrabold text-zinc-500">
+                        <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs font-extrabold text-zinc-500 dark:text-slate-400">
                           S/
                         </span>
                         <input
@@ -438,13 +445,13 @@ export function CartView({
                           onKeyDown={(e) => {
                             if (e.key === "Enter") saveEditPrice(item.lineId);
                           }}
-                          className="tabular-nums w-full rounded-lg border border-amber-400 bg-white py-1.5 pr-2 pl-7 text-sm font-extrabold text-zinc-900 focus:outline-none"
+                          className="tabular-nums w-full rounded-lg border border-amber-400 bg-white py-1.5 pr-2 pl-7 text-sm font-extrabold text-zinc-900 focus:outline-none dark:bg-[#131C24] dark:text-slate-100"
                         />
                       </div>
                       <button
                         type="button"
                         onClick={() => saveEditPrice(item.lineId)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-extrabold text-white"
+                        className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-extrabold text-white dark:bg-teal-600"
                       >
                         <Check className="h-3.5 w-3.5" />
                         Aplicar
@@ -453,7 +460,7 @@ export function CartView({
                         type="button"
                         onClick={() => setEditingLineId(null)}
                         aria-label="Cancelar"
-                        className="rounded-lg bg-white p-1.5 text-zinc-600"
+                        className="rounded-lg bg-white p-1.5 text-zinc-600 dark:bg-[#1A2631] dark:text-slate-300"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -475,9 +482,9 @@ export function CartView({
                     -roundingDiff
                   )
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-extrabold text-amber-950 hover:bg-amber-100"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-extrabold text-amber-950 hover:bg-amber-100 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200"
               >
-                <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                <Sparkles className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
                 Redondear a {formatSoles(floorTotal)} (-
                 {formatSoles(roundingDiff)})
               </button>
@@ -486,7 +493,7 @@ export function CartView({
             <button
               type="button"
               onClick={() => setShowCustomBox((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-xs font-extrabold text-zinc-800 hover:bg-zinc-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-xs font-extrabold text-zinc-800 hover:bg-zinc-50 dark:border-[#2B3B4B] dark:bg-[#131C24] dark:text-slate-200"
             >
               <Plus className="h-3.5 w-3.5" />
               Rebaja o monto suelto
@@ -496,16 +503,16 @@ export function CartView({
           {showCustomBox && (
             <form
               onSubmit={handleAddCustom}
-              className="space-y-3 rounded-2xl border border-[#E8E5DC] bg-white p-4"
+              className="space-y-3 rounded-2xl border border-[#E8E5DC] bg-white p-4 dark:border-[#243240] dark:bg-[#131C24]"
             >
-              <div className="grid grid-cols-2 rounded-xl bg-zinc-100 p-1">
+              <div className="grid grid-cols-2 rounded-xl bg-zinc-100 p-1 dark:bg-[#0B1116]">
                 <button
                   type="button"
                   onClick={() => setCustomMode("discount")}
                   className={`rounded-lg py-2 text-xs font-extrabold transition ${
                     customMode === "discount"
-                      ? "bg-white text-amber-800 shadow-2xs"
-                      : "text-zinc-600"
+                      ? "bg-white text-amber-800 shadow-2xs dark:bg-[#1A2631] dark:text-amber-300"
+                      : "text-zinc-600 dark:text-slate-400"
                   }`}
                 >
                   − Hacer rebaja
@@ -515,8 +522,8 @@ export function CartView({
                   onClick={() => setCustomMode("charge")}
                   className={`rounded-lg py-2 text-xs font-extrabold transition ${
                     customMode === "charge"
-                      ? "bg-white text-teal-800 shadow-2xs"
-                      : "text-zinc-600"
+                      ? "bg-white text-teal-800 shadow-2xs dark:bg-[#1A2631] dark:text-teal-300"
+                      : "text-zinc-600 dark:text-slate-400"
                   }`}
                 >
                   + Sumar monto suelto
@@ -533,10 +540,10 @@ export function CartView({
                       ? "Motivo (ej. Rebaja casera)"
                       : "Concepto (ej. Pan, bolsa...)"
                   }
-                  className="min-w-0 flex-1 rounded-xl border border-zinc-300 px-3 py-2.5 text-sm font-medium text-zinc-900 focus:border-teal-600 focus:outline-none"
+                  className="min-w-0 flex-1 rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm font-medium text-zinc-900 focus:border-teal-600 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-100"
                 />
                 <div className="relative w-28 shrink-0">
-                  <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs font-extrabold text-zinc-500">
+                  <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs font-extrabold text-zinc-500 dark:text-slate-400">
                     S/
                   </span>
                   <input
@@ -546,14 +553,14 @@ export function CartView({
                     value={customAmountText}
                     onChange={(e) => setCustomAmountText(e.target.value)}
                     placeholder="0.50"
-                    className="tabular-nums w-full rounded-xl border border-zinc-300 py-2.5 pr-2.5 pl-7 text-sm font-extrabold text-zinc-900 focus:border-teal-600 focus:outline-none"
+                    className="tabular-nums w-full rounded-xl border border-zinc-300 bg-white py-2.5 pr-2.5 pl-7 text-sm font-extrabold text-zinc-900 focus:border-teal-600 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-100"
                   />
                 </div>
               </div>
 
               <button
                 type="submit"
-                className="w-full rounded-xl bg-teal-700 py-2.5 text-xs font-extrabold text-white hover:bg-teal-800"
+                className="w-full rounded-xl bg-teal-700 py-2.5 text-xs font-extrabold text-white hover:bg-teal-800 dark:bg-teal-600"
               >
                 {customMode === "discount"
                   ? "Aplicar rebaja a esta cuenta"
@@ -563,12 +570,12 @@ export function CartView({
           )}
 
           {/* Total a cobrar */}
-          <div className="rounded-2xl bg-teal-900 p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-teal-900 p-5 text-white shadow-sm dark:border dark:border-teal-700/60 dark:bg-teal-950">
             <div className="flex items-baseline justify-between">
               <span className="text-sm font-bold text-teal-200">
                 TOTAL A COBRAR
               </span>
-              <span className="tabular-nums text-3xl font-black tracking-tight">
+              <span className="tabular-nums text-3xl font-black tracking-tight text-white dark:text-teal-300">
                 {formatSoles(total)}
               </span>
             </div>
@@ -576,12 +583,12 @@ export function CartView({
 
           {/* Calculadora de vuelto */}
           {paymentMethod !== "credit" && (
-            <div className="rounded-2xl border border-[#E8E5DC] bg-white p-5 shadow-2xs">
+            <div className="rounded-2xl border border-[#E8E5DC] bg-white p-5 shadow-2xs dark:border-[#243240] dark:bg-[#131C24]">
               <div className="mb-3 flex items-center gap-2">
-                <Banknote className="h-5 w-5 text-teal-700" />
-                <h3 className="text-base font-extrabold text-zinc-900">
+                <Banknote className="h-5 w-5 text-teal-700 dark:text-teal-400" />
+                <h3 className="text-base font-extrabold text-zinc-900 dark:text-slate-100">
                   Calculadora de vuelto{" "}
-                  <span className="text-xs font-normal text-zinc-500">
+                  <span className="text-xs font-normal text-zinc-500 dark:text-slate-400">
                     (queda registrado en la boleta)
                   </span>
                 </h3>
@@ -591,7 +598,7 @@ export function CartView({
                 <button
                   type="button"
                   onClick={() => setPaidInput(total.toFixed(2))}
-                  className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-extrabold text-teal-800 hover:bg-teal-100"
+                  className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-extrabold text-teal-800 hover:bg-teal-100 dark:border-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
                 >
                   Exacto ({formatSoles(total)})
                 </button>
@@ -602,8 +609,8 @@ export function CartView({
                     onClick={() => setPaidInput(String(bill))}
                     className={`tabular-nums rounded-lg px-3 py-1.5 text-sm font-bold transition ${
                       paidAmount === bill
-                        ? "bg-teal-700 text-white"
-                        : "border border-zinc-300 bg-[#FAFAF7] text-zinc-800 hover:border-teal-600"
+                        ? "bg-teal-700 text-white dark:bg-teal-600"
+                        : "border border-zinc-300 bg-[#FAFAF7] text-zinc-800 hover:border-teal-600 dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-200"
                     }`}
                   >
                     S/ {bill}
@@ -612,7 +619,7 @@ export function CartView({
               </div>
 
               <div className="relative">
-                <span className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-lg font-extrabold text-zinc-500">
+                <span className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-lg font-extrabold text-zinc-500 dark:text-slate-400">
                   S/
                 </span>
                 <input
@@ -621,7 +628,7 @@ export function CartView({
                   value={paidInput}
                   onChange={(e) => setPaidInput(e.target.value)}
                   placeholder="¿Con cuánto paga el cliente? (opcional)"
-                  className="tabular-nums w-full rounded-xl border border-zinc-300 bg-[#FAFAF7] py-3 pr-4 pl-12 text-xl font-extrabold text-zinc-900 placeholder:text-sm placeholder:font-medium placeholder:text-zinc-400 focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
+                  className="tabular-nums w-full rounded-xl border border-zinc-300 bg-[#FAFAF7] py-3 pr-4 pl-12 text-xl font-extrabold text-zinc-900 placeholder:text-sm placeholder:font-medium placeholder:text-zinc-400 focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-600/20 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-100 dark:placeholder:text-slate-500"
                 />
               </div>
 
@@ -629,8 +636,8 @@ export function CartView({
                 <div
                   className={`mt-4 rounded-xl px-4 py-3.5 ${
                     changeAmount >= 0
-                      ? "border border-emerald-200 bg-emerald-50 text-emerald-950"
-                      : "border border-amber-200 bg-amber-50 text-amber-950"
+                      ? "border border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-200"
+                      : "border border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-200"
                   }`}
                 >
                   <span className="block text-xs font-bold uppercase">
@@ -644,15 +651,15 @@ export function CartView({
             </div>
           )}
 
-          {/* Guardar cuenta / enviar a Fiados */}
+          {/* Guardar cuenta / enviar a Fiados con íconos SVG */}
           <div
             className={`space-y-3 rounded-2xl border p-5 shadow-2xs ${
               paymentMethod === "credit"
-                ? "border-amber-400 bg-amber-50/55"
-                : "border-teal-200 bg-white"
+                ? "border-amber-400 bg-amber-50/55 dark:border-amber-700/70 dark:bg-amber-950/30"
+                : "border-teal-200 bg-white dark:border-[#243240] dark:bg-[#131C24]"
             }`}
           >
-            <h3 className="text-base font-extrabold text-zinc-950">
+            <h3 className="text-base font-extrabold text-zinc-950 dark:text-slate-100">
               Guardar cuenta realizada
             </h3>
 
@@ -660,42 +667,44 @@ export function CartView({
               <button
                 type="button"
                 onClick={() => setPaymentMethod("cash")}
-                className={`rounded-xl border py-2.5 text-xs font-extrabold transition ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-extrabold transition ${
                   paymentMethod === "cash"
-                    ? "border-teal-700 bg-teal-700 text-white"
-                    : "border-zinc-300 bg-white text-zinc-800"
+                    ? "border-teal-700 bg-teal-700 text-white dark:border-teal-500 dark:bg-teal-600"
+                    : "border-zinc-300 bg-white text-zinc-800 dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-200"
                 }`}
               >
-                💵 Efectivo
+                <Banknote className="h-4 w-4" />
+                Efectivo
               </button>
               <button
                 type="button"
                 onClick={() => setPaymentMethod("yape_plin")}
-                className={`rounded-xl border py-2.5 text-xs font-extrabold transition ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-extrabold transition ${
                   paymentMethod === "yape_plin"
-                    ? "border-purple-700 bg-purple-700 text-white"
-                    : "border-zinc-300 bg-white text-zinc-800"
+                    ? "border-purple-700 bg-purple-700 text-white dark:border-purple-500 dark:bg-purple-600"
+                    : "border-zinc-300 bg-white text-zinc-800 dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-200"
                 }`}
               >
-                📱 Yape / Plin
+                <Smartphone className="h-4 w-4" />
+                Yape / Plin
               </button>
               <button
                 type="button"
                 onClick={() => setPaymentMethod("credit")}
-                className={`rounded-xl border py-2.5 text-xs font-extrabold transition ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-extrabold transition ${
                   paymentMethod === "credit"
                     ? "border-amber-600 bg-amber-600 text-white"
-                    : "border-zinc-300 bg-white text-zinc-800"
+                    : "border-zinc-300 bg-white text-zinc-800 dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-200"
                 }`}
               >
-                📝 Fiado
+                <BookUser className="h-4 w-4" />
+                Fiado
               </button>
             </div>
 
-            {/* Si elige Fiado, mostrar deudores existentes en 1 toque */}
             {paymentMethod === "credit" && activeDebtors.length > 0 && (
               <div>
-                <span className="mb-1.5 block text-xs font-extrabold text-amber-950">
+                <span className="mb-1.5 block text-xs font-extrabold text-amber-950 dark:text-amber-200">
                   Toca una persona que ya tiene cuenta o escribe una nueva:
                 </span>
                 <div className="flex flex-wrap gap-1.5">
@@ -712,7 +721,7 @@ export function CartView({
                         className={`rounded-full border px-3 py-1.5 text-xs font-extrabold transition ${
                           selected
                             ? "border-amber-700 bg-amber-700 text-white"
-                            : "border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+                            : "border-amber-300 bg-white text-amber-950 hover:bg-amber-100 dark:border-amber-700/60 dark:bg-[#1A2631] dark:text-amber-200"
                         }`}
                       >
                         {d.name}
@@ -724,7 +733,7 @@ export function CartView({
             )}
 
             <div className="relative">
-              <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+              <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-zinc-400 dark:text-slate-500" />
               <input
                 type="text"
                 value={customerName}
@@ -737,21 +746,21 @@ export function CartView({
                     ? "Nombre de la persona (obligatorio para Fiado) *"
                     : "Nombre del cliente (opcional — ej. Sra. Carmen)"
                 }
-                className={`w-full rounded-xl border bg-white py-2.5 pr-3.5 pl-10 text-sm font-semibold text-zinc-900 placeholder:font-normal placeholder:text-zinc-400 focus:outline-none ${
+                className={`w-full rounded-xl border bg-white py-2.5 pr-3.5 pl-10 text-sm font-semibold text-zinc-900 placeholder:font-normal placeholder:text-zinc-400 focus:outline-none dark:bg-[#1A2631] dark:text-slate-100 dark:placeholder:text-slate-500 ${
                   paymentMethod === "credit"
-                    ? "border-amber-400 focus:border-amber-600"
-                    : "border-zinc-300 focus:border-teal-600"
+                    ? "border-amber-400 focus:border-amber-600 dark:border-amber-600"
+                    : "border-zinc-300 focus:border-teal-600 dark:border-[#2B3B4B]"
                 }`}
               />
             </div>
 
             {paymentMethod === "credit" && (
               <div>
-                <label className="mb-1 block text-xs font-bold text-amber-950">
+                <label className="mb-1 block text-xs font-bold text-amber-950 dark:text-amber-200">
                   ¿Dejó una parte pagada ahorita? (opcional)
                 </label>
                 <div className="relative">
-                  <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs font-extrabold text-zinc-500">
+                  <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs font-extrabold text-zinc-500 dark:text-slate-400">
                     S/
                   </span>
                   <input
@@ -760,7 +769,7 @@ export function CartView({
                     value={paidInput}
                     onChange={(e) => setPaidInput(e.target.value)}
                     placeholder="0.00 (si todo queda fiado, déjalo vacío)"
-                    className="tabular-nums w-full rounded-xl border border-amber-300 bg-white py-2 pr-3 pl-8 text-sm font-bold text-zinc-900 placeholder:font-normal placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
+                    className="tabular-nums w-full rounded-xl border border-amber-300 bg-white py-2 pr-3 pl-8 text-sm font-bold text-zinc-900 placeholder:font-normal placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none dark:border-amber-700/60 dark:bg-[#1A2631] dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -771,11 +780,11 @@ export function CartView({
               value={saleNote}
               onChange={(e) => setSaleNote(e.target.value)}
               placeholder="Nota opcional (ej. mandó a su hijo, llevó envase...)"
-              className="w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-900 placeholder:text-zinc-400 focus:border-teal-600 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-900 placeholder:text-zinc-400 focus:border-teal-600 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-100 dark:placeholder:text-slate-500"
             />
 
             {saveError && (
-              <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700">
+              <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700 dark:border-red-800 dark:bg-red-950/60 dark:text-red-300">
                 {saveError}
               </div>
             )}
@@ -787,7 +796,7 @@ export function CartView({
               className={`flex w-full items-center justify-center gap-2 rounded-xl py-4 text-base font-black text-white shadow-sm transition active:scale-[0.99] disabled:opacity-60 ${
                 paymentMethod === "credit"
                   ? "bg-amber-600 hover:bg-amber-700"
-                  : "bg-teal-700 hover:bg-teal-800"
+                  : "bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500"
               }`}
             >
               {savingSale ? (
@@ -806,7 +815,7 @@ export function CartView({
           <button
             type="button"
             onClick={onGoToCatalog}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white py-3 text-sm font-extrabold text-zinc-700 hover:bg-zinc-50"
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white py-3 text-sm font-extrabold text-zinc-700 hover:bg-zinc-50 dark:border-[#2B3B4B] dark:bg-[#131C24] dark:text-slate-200"
           >
             <Plus className="h-4 w-4" />
             Seguir agregando productos

@@ -1457,7 +1457,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [store, categories, products]);
 
   const createCategory = useCallback(
-    async (name: string, icon = "📦"): Promise<Category> => {
+    async (name: string, icon = "package"): Promise<Category> => {
       if (!store) throw new Error("No hay una bodega activa.");
       const created = await withNetworkRetry(async () => {
         const supabase = createClient();

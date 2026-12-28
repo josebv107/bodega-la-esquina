@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  BookUser,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -68,7 +69,6 @@ export function SalesHistoryView() {
 
       if (!normQuery) return true;
 
-      // Buscar por nombre de cliente, nota o cualquier producto vendido en esa cuenta
       const haystack = normalizeSearch(
         [
           sale.customer_name ?? "cliente mostrador",
@@ -115,17 +115,16 @@ export function SalesHistoryView() {
   return (
     <div className="mx-auto max-w-2xl px-4 pt-4 pb-28 md:pb-10">
       <div className="mb-3">
-        <h2 className="text-xl font-extrabold text-zinc-950">
+        <h2 className="text-xl font-extrabold text-zinc-950 dark:text-slate-100">
           Historial de cuentas
         </h2>
-        <p className="text-xs font-medium text-zinc-600">
+        <p className="text-xs font-medium text-zinc-600 dark:text-slate-400">
           Revisa cualquier venta pasada por hora, nombre del cliente o producto
         </p>
       </div>
 
-      {/* Buscador de cuentas */}
       <div className="relative mb-3 flex items-center">
-        <Search className="pointer-events-none absolute left-3.5 h-5 w-5 text-zinc-500" />
+        <Search className="pointer-events-none absolute left-3.5 h-5 w-5 text-zinc-500 dark:text-slate-400" />
         <input
           type="search"
           value={query}
@@ -134,7 +133,7 @@ export function SalesHistoryView() {
             setPage(1);
           }}
           placeholder="Buscar por cliente o producto que compró..."
-          className="w-full rounded-2xl border-2 border-[#D6D1C4] bg-white py-3 pr-16 pl-11 text-base font-semibold text-zinc-950 placeholder:font-normal placeholder:text-zinc-400 focus:border-teal-700 focus:outline-none"
+          className="w-full rounded-2xl border-2 border-[#D6D1C4] bg-white py-3 pr-16 pl-11 text-base font-semibold text-zinc-950 placeholder:font-normal placeholder:text-zinc-400 focus:border-teal-700 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#131C24] dark:text-slate-100 dark:placeholder:text-slate-500"
         />
         {query && (
           <button
@@ -143,14 +142,13 @@ export function SalesHistoryView() {
               setQuery("");
               setPage(1);
             }}
-            className="absolute right-2 rounded-xl bg-zinc-100 px-2.5 py-1 text-xs font-extrabold text-zinc-700"
+            className="absolute right-2 rounded-xl bg-zinc-100 px-2.5 py-1 text-xs font-extrabold text-zinc-700 dark:bg-[#1A2631] dark:text-slate-200"
           >
             <X className="h-4 w-4" />
           </button>
         )}
       </div>
 
-      {/* Filtros rápidos de fecha / fiados */}
       <div className="no-scrollbar mb-4 flex items-center gap-1.5 overflow-x-auto pb-1">
         {(
           [
@@ -169,8 +167,8 @@ export function SalesHistoryView() {
             }}
             className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-extrabold transition ${
               dateFilter === tab.key
-                ? "bg-teal-800 text-white"
-                : "border border-[#DCD7CA] bg-white text-zinc-800"
+                ? "bg-teal-800 text-white dark:bg-teal-600"
+                : "border border-[#DCD7CA] bg-white text-zinc-800 dark:border-[#243240] dark:bg-[#131C24] dark:text-slate-200"
             }`}
           >
             {tab.label}
@@ -184,48 +182,47 @@ export function SalesHistoryView() {
               setDateFilter("credit");
               setPage(1);
             }}
-            className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-extrabold transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-extrabold transition ${
               dateFilter === "credit"
                 ? "bg-amber-600 text-white"
-                : "border border-amber-300 bg-amber-50 text-amber-950"
+                : "border border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200"
             }`}
           >
-            📝 Fiados ({creditCount})
+            <BookUser className="h-3.5 w-3.5" />
+            Fiados ({creditCount})
           </button>
         )}
       </div>
 
-      {/* Resumen del filtro actual */}
-      <div className="mb-4 flex items-center justify-between rounded-2xl border border-teal-200 bg-teal-50/70 px-4 py-3">
+      <div className="mb-4 flex items-center justify-between rounded-2xl border border-teal-200 bg-teal-50/70 px-4 py-3 dark:border-teal-800/60 dark:bg-teal-950/40">
         <div>
-          <span className="block text-[11px] font-extrabold tracking-wide text-teal-900 uppercase">
+          <span className="block text-[11px] font-extrabold tracking-wide text-teal-900 uppercase dark:text-teal-300">
             Cuentas encontradas
           </span>
-          <span className="text-base font-black text-zinc-950">
+          <span className="text-base font-black text-zinc-950 dark:text-slate-100">
             {filteredSales.length}{" "}
             {filteredSales.length === 1 ? "cuenta" : "cuentas"}
           </span>
         </div>
         <div className="text-right">
-          <span className="block text-[11px] font-extrabold tracking-wide text-teal-900 uppercase">
+          <span className="block text-[11px] font-extrabold tracking-wide text-teal-900 uppercase dark:text-teal-300">
             Suma total
           </span>
-          <span className="tabular-nums text-xl font-black text-teal-900">
+          <span className="tabular-nums text-xl font-black text-teal-900 dark:text-teal-300">
             {formatSoles(periodTotal)}
           </span>
         </div>
       </div>
 
-      {/* Lista de cuentas */}
       {filteredSales.length === 0 ? (
-        <div className="rounded-2xl border-2 border-dashed border-zinc-300 bg-white px-6 py-12 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-500">
+        <div className="rounded-2xl border-2 border-dashed border-zinc-300 bg-white px-6 py-12 text-center dark:border-[#2B3B4B] dark:bg-[#131C24]">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-500 dark:bg-[#1A2631] dark:text-slate-400">
             <History className="h-6 w-6" />
           </div>
-          <p className="text-base font-extrabold text-zinc-800">
+          <p className="text-base font-extrabold text-zinc-800 dark:text-slate-100">
             No hay cuentas registradas en este filtro
           </p>
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="mt-1 text-sm text-zinc-500 dark:text-slate-400">
             {dateFilter === "today" && sales.length > 0
               ? "Toca “Todas” arriba para ver cuentas de días anteriores."
               : "Cuando guardes una cuenta en la pestaña Cuenta, quedará archivada aquí con su fecha, hora y detalle."}
@@ -243,13 +240,13 @@ export function SalesHistoryView() {
                 key={sale.id}
                 type="button"
                 onClick={() => setSelectedSaleId(sale.id)}
-                className="flex w-full flex-col gap-2 rounded-2xl border border-[#E2DDD0] bg-white p-4 text-left shadow-2xs transition hover:border-teal-600 active:scale-[0.995]"
+                className="flex w-full flex-col gap-2 rounded-2xl border border-[#E2DDD0] bg-white p-4 text-left shadow-2xs transition hover:border-teal-600 active:scale-[0.995] dark:border-[#243240] dark:bg-[#131C24] dark:hover:border-teal-500"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 text-sm font-black text-zinc-950">
-                        <User className="h-3.5 w-3.5 text-teal-700" />
+                      <span className="inline-flex items-center gap-1 text-sm font-black text-zinc-950 dark:text-slate-100">
+                        <User className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400" />
                         {sale.customer_name || "Cliente mostrador"}
                       </span>
                       <span
@@ -259,29 +256,29 @@ export function SalesHistoryView() {
                       </span>
                     </div>
 
-                    <p className="mt-1 flex items-center gap-1 text-xs font-bold text-zinc-500">
+                    <p className="mt-1 flex items-center gap-1 text-xs font-bold text-zinc-500 dark:text-slate-400">
                       <Clock className="h-3.5 w-3.5" />
                       {timeLabel} · {dateLabel}
                     </p>
                   </div>
 
                   <div className="shrink-0 text-right">
-                    <span className="tabular-nums block text-xl font-black text-teal-800">
+                    <span className="tabular-nums block text-xl font-black text-teal-800 dark:text-teal-300">
                       {formatSoles(sale.total)}
                     </span>
                     {sale.change_given !== null && sale.change_given > 0 && (
-                      <span className="tabular-nums block text-[11px] font-bold text-zinc-500">
+                      <span className="tabular-nums block text-[11px] font-bold text-zinc-500 dark:text-slate-400">
                         Vuelto: {formatSoles(sale.change_given)}
                       </span>
                     )}
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between border-t border-zinc-100 pt-2 text-xs">
-                  <span className="line-clamp-1 font-medium text-zinc-600">
+                <div className="flex items-center justify-between border-t border-zinc-100 pt-2 text-xs dark:border-[#202D3A]">
+                  <span className="line-clamp-1 font-medium text-zinc-600 dark:text-slate-400">
                     {summarizeItems(sale)}
                   </span>
-                  <span className="ml-2 shrink-0 font-extrabold text-teal-800">
+                  <span className="ml-2 shrink-0 font-extrabold text-teal-800 dark:text-teal-300">
                     Ver detalle →
                   </span>
                 </div>
@@ -290,24 +287,24 @@ export function SalesHistoryView() {
           })}
 
           {totalPages > 1 && (
-            <nav className="mt-4 flex items-center justify-between gap-2 rounded-2xl border border-[#E2DDD0] bg-white p-2.5">
+            <nav className="mt-4 flex items-center justify-between gap-2 rounded-2xl border border-[#E2DDD0] bg-white p-2.5 dark:border-[#243240] dark:bg-[#131C24]">
               <button
                 type="button"
                 disabled={safePage <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-zinc-300 bg-[#FAFAF7] px-3 py-2 text-xs font-extrabold text-zinc-800 disabled:opacity-40"
+                className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-zinc-300 bg-[#FAFAF7] px-3 py-2 text-xs font-extrabold text-zinc-800 disabled:opacity-40 dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-200"
               >
                 <ChevronLeft className="h-4 w-4" />
                 Anterior
               </button>
-              <span className="tabular-nums text-xs font-extrabold text-zinc-700">
+              <span className="tabular-nums text-xs font-extrabold text-zinc-700 dark:text-slate-300">
                 Pág. {safePage} de {totalPages}
               </span>
               <button
                 type="button"
                 disabled={safePage >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-zinc-300 bg-[#FAFAF7] px-3 py-2 text-xs font-extrabold text-zinc-800 disabled:opacity-40"
+                className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-zinc-300 bg-[#FAFAF7] px-3 py-2 text-xs font-extrabold text-zinc-800 disabled:opacity-40 dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-200"
               >
                 Siguiente
                 <ChevronRight className="h-4 w-4" />

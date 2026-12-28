@@ -9,13 +9,16 @@ import {
   Download,
   History,
   Loader2,
+  Moon,
   Receipt,
   Search,
   Settings,
   Store,
+  Sun,
   X,
 } from "lucide-react";
 import { formatSoles } from "@/lib/pricing";
+import { useTheme } from "@/modules/theme/ThemeContext";
 import { useStore } from "@/modules/store/StoreContext";
 import { useCart } from "@/modules/pos/CartContext";
 import { AuthScreen } from "@/modules/auth/AuthScreen";
@@ -34,6 +37,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export function AppShell() {
+  const { resolvedTheme, toggleTheme } = useTheme();
   const {
     configured,
     loading,
@@ -76,21 +80,21 @@ export function AppShell() {
 
   if (!configured) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#FAFAF7] p-6">
-        <div className="max-w-md rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-800">
+      <div className="flex min-h-dvh items-center justify-center bg-[#FAFAF7] p-6 dark:bg-[#0B1116]">
+        <div className="max-w-md rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm dark:border-amber-900/50 dark:bg-[#131C24]">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
             <Store className="h-6 w-6" />
           </div>
-          <h1 className="text-lg font-extrabold text-zinc-900">
+          <h1 className="text-lg font-extrabold text-zinc-900 dark:text-slate-100">
             Falta conectar Supabase
           </h1>
-          <p className="mt-2 text-sm text-zinc-600">
+          <p className="mt-2 text-sm text-zinc-600 dark:text-slate-400">
             Configura{" "}
-            <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">
+            <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs dark:bg-slate-800">
               NEXT_PUBLIC_SUPABASE_URL
             </code>{" "}
             y{" "}
-            <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">
+            <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs dark:bg-slate-800">
               NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
             </code>{" "}
             en las variables de entorno para activar Bodega La Esquina.
@@ -102,9 +106,9 @@ export function AppShell() {
 
   if (loading) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#FAFAF7]">
-        <Loader2 className="h-8 w-8 animate-spin text-teal-700" />
-        <p className="text-sm font-bold text-zinc-700">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#FAFAF7] dark:bg-[#0B1116]">
+        <Loader2 className="h-8 w-8 animate-spin text-teal-700 dark:text-teal-400" />
+        <p className="text-sm font-bold text-zinc-700 dark:text-slate-300">
           Abriendo Bodega La Esquina...
         </p>
       </div>
@@ -120,31 +124,53 @@ export function AppShell() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#FAFAF7] md:flex-row">
+    <div className="flex min-h-dvh flex-col bg-[#FAFAF7] md:flex-row dark:bg-[#0B1116]">
       {/* Barra lateral en PC / Tablet */}
-      <aside className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:border-r md:border-[#E8E5DC] md:bg-white">
-        <div className="flex items-center gap-3 border-b border-[#E8E5DC] px-5 py-4">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white shadow-xs">
-            <Store className="h-5 w-5" />
+      <aside className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:border-r md:border-[#E8E5DC] md:bg-white dark:md:border-[#243240] dark:md:bg-[#131C24]">
+        <div className="flex items-center justify-between gap-2 border-b border-[#E8E5DC] px-4 py-4 dark:border-[#243240]">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white shadow-xs dark:bg-teal-600">
+              <Store className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-extrabold text-zinc-900 dark:text-slate-100">
+                {store.name}
+              </h1>
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-700 dark:text-teal-400">
+                {isOnline ? (
+                  <>
+                    <Cloud className="h-3 w-3" />
+                    {syncing ? "Actualizando..." : "En línea"}
+                  </>
+                ) : (
+                  <>
+                    <CloudOff className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                    Sin internet
+                  </>
+                )}
+              </span>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h1 className="truncate text-base font-extrabold text-zinc-900">
-              {store.name}
-            </h1>
-            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-700">
-              {isOnline ? (
-                <>
-                  <Cloud className="h-3 w-3" />
-                  {syncing ? "Actualizando..." : "En línea"}
-                </>
-              ) : (
-                <>
-                  <CloudOff className="h-3 w-3 text-amber-600" />
-                  Sin internet
-                </>
-              )}
-            </span>
-          </div>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={
+              resolvedTheme === "dark"
+                ? "Cambiar a modo claro"
+                : "Cambiar a modo oscuro"
+            }
+            title={
+              resolvedTheme === "dark" ? "Modo claro" : "Modo oscuro"
+            }
+            className="rounded-xl border border-zinc-200 bg-[#FAFAF7] p-2 text-zinc-700 transition hover:bg-zinc-100 dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-200 dark:hover:bg-[#243240]"
+          >
+            {resolvedTheme === "dark" ? (
+              <Sun className="h-4 w-4 text-amber-400" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
+          </button>
         </div>
 
         <nav className="flex-1 space-y-1 p-3">
@@ -153,8 +179,8 @@ export function AppShell() {
             onClick={() => setActiveTab("catalog")}
             className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-extrabold transition ${
               activeTab === "catalog"
-                ? "bg-teal-50 text-teal-900"
-                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
+                ? "bg-teal-50 text-teal-900 dark:bg-teal-950/70 dark:text-teal-300"
+                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:text-slate-300 dark:hover:bg-[#1A2631] dark:hover:text-white"
             }`}
           >
             <Search className="h-5 w-5" />
@@ -166,8 +192,8 @@ export function AppShell() {
             onClick={() => setActiveTab("cart")}
             className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-sm font-extrabold transition ${
               activeTab === "cart"
-                ? "bg-teal-50 text-teal-900"
-                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
+                ? "bg-teal-50 text-teal-900 dark:bg-teal-950/70 dark:text-teal-300"
+                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:text-slate-300 dark:hover:bg-[#1A2631] dark:hover:text-white"
             }`}
           >
             <span className="flex items-center gap-3">
@@ -175,7 +201,7 @@ export function AppShell() {
               Cuenta y vuelto
             </span>
             {itemCount > 0 && (
-              <span className="tabular-nums rounded-full bg-teal-700 px-2.5 py-0.5 text-xs font-extrabold text-white">
+              <span className="tabular-nums rounded-full bg-teal-700 px-2.5 py-0.5 text-xs font-extrabold text-white dark:bg-teal-600">
                 {formatSoles(total)}
               </span>
             )}
@@ -186,8 +212,8 @@ export function AppShell() {
             onClick={() => setActiveTab("debtors")}
             className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-sm font-extrabold transition ${
               activeTab === "debtors"
-                ? "bg-amber-50 text-amber-950"
-                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
+                ? "bg-amber-50 text-amber-950 dark:bg-amber-950/60 dark:text-amber-300"
+                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:text-slate-300 dark:hover:bg-[#1A2631] dark:hover:text-white"
             }`}
           >
             <span className="flex items-center gap-3">
@@ -206,8 +232,8 @@ export function AppShell() {
             onClick={() => setActiveTab("history")}
             className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-sm font-extrabold transition ${
               activeTab === "history"
-                ? "bg-teal-50 text-teal-900"
-                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
+                ? "bg-teal-50 text-teal-900 dark:bg-teal-950/70 dark:text-teal-300"
+                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:text-slate-300 dark:hover:bg-[#1A2631] dark:hover:text-white"
             }`}
           >
             <span className="flex items-center gap-3">
@@ -215,7 +241,7 @@ export function AppShell() {
               Historial de ventas
             </span>
             {sales.length > 0 && (
-              <span className="tabular-nums rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-bold text-zinc-700">
+              <span className="tabular-nums rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-bold text-zinc-700 dark:bg-[#1A2631] dark:text-slate-300">
                 {sales.length}
               </span>
             )}
@@ -226,8 +252,8 @@ export function AppShell() {
             onClick={() => setActiveTab("settings")}
             className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-extrabold transition ${
               activeTab === "settings"
-                ? "bg-teal-50 text-teal-900"
-                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
+                ? "bg-teal-50 text-teal-900 dark:bg-teal-950/70 dark:text-teal-300"
+                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:text-slate-300 dark:hover:bg-[#1A2631] dark:hover:text-white"
             }`}
           >
             <Settings className="h-5 w-5" />
@@ -236,18 +262,18 @@ export function AppShell() {
         </nav>
       </aside>
 
-      {/* Cabecera móvil con acceso directo a Ajustes arriba a la derecha */}
-      <header className="border-b border-[#E8E5DC] bg-white px-3.5 py-2.5 md:hidden">
+      {/* Cabecera móvil con botón Modo Oscuro + Ajustes arriba a la derecha */}
+      <header className="border-b border-[#E8E5DC] bg-white px-3.5 py-2.5 md:hidden dark:border-[#243240] dark:bg-[#131C24]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white dark:bg-teal-600">
               <Store className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="truncate text-base font-extrabold leading-tight text-zinc-950">
+              <h1 className="truncate text-base font-extrabold leading-tight text-zinc-950 dark:text-slate-100">
                 {store.name}
               </h1>
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-700">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-700 dark:text-teal-400">
                 {isOnline ? (
                   <>
                     <Cloud className="h-3 w-3" />
@@ -255,7 +281,7 @@ export function AppShell() {
                   </>
                 ) : (
                   <>
-                    <CloudOff className="h-3 w-3 text-amber-600" />
+                    <CloudOff className="h-3 w-3 text-amber-600 dark:text-amber-400" />
                     Modo sin internet
                   </>
                 )}
@@ -269,7 +295,7 @@ export function AppShell() {
                 <button
                   type="button"
                   onClick={() => void handleInstallNow()}
-                  className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-2.5 py-2 text-xs font-extrabold text-white shadow-2xs"
+                  className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-2.5 py-2 text-xs font-extrabold text-white shadow-2xs dark:bg-teal-600"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Instalar
@@ -278,7 +304,7 @@ export function AppShell() {
                   type="button"
                   aria-label="Ocultar aviso de instalación"
                   onClick={() => setDismissedInstall(true)}
-                  className="p-1 text-zinc-400 hover:text-zinc-700"
+                  className="p-1 text-zinc-400 hover:text-zinc-700 dark:text-slate-500 dark:hover:text-slate-300"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -287,12 +313,29 @@ export function AppShell() {
 
             <button
               type="button"
+              onClick={toggleTheme}
+              aria-label={
+                resolvedTheme === "dark"
+                  ? "Cambiar a modo claro"
+                  : "Cambiar a modo oscuro"
+              }
+              className="inline-flex items-center justify-center rounded-xl border border-zinc-200 bg-[#FAFAF7] p-2 text-zinc-700 transition dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-200"
+            >
+              {resolvedTheme === "dark" ? (
+                <Sun className="h-4 w-4 text-amber-400" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab("settings")}
               aria-label="Ajustes"
               className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-extrabold transition ${
                 activeTab === "settings"
-                  ? "border-teal-700 bg-teal-50 text-teal-900"
-                  : "border-zinc-200 bg-[#FAFAF7] text-zinc-700"
+                  ? "border-teal-700 bg-teal-50 text-teal-900 dark:border-teal-500 dark:bg-teal-950/70 dark:text-teal-300"
+                  : "border-zinc-200 bg-[#FAFAF7] text-zinc-700 dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-200"
               }`}
             >
               <Settings className="h-4 w-4" />
@@ -336,10 +379,10 @@ export function AppShell() {
           <button
             type="button"
             onClick={() => setActiveTab("cart")}
-            className="flex min-h-[50px] w-full items-center justify-between gap-2 rounded-2xl bg-zinc-900 px-4 py-3 text-white shadow-lg shadow-zinc-950/25 active:scale-[0.99]"
+            className="flex min-h-[50px] w-full items-center justify-between gap-2 rounded-2xl bg-zinc-900 px-4 py-3 text-white shadow-lg shadow-zinc-950/25 active:scale-[0.99] dark:border dark:border-teal-500/40 dark:bg-[#1A2631]"
           >
             <div className="min-w-0 text-left">
-              <span className="block text-[10px] font-bold tracking-wide text-zinc-300 uppercase">
+              <span className="block text-[10px] font-bold tracking-wide text-zinc-300 uppercase dark:text-slate-400">
                 Cuenta ({itemCount})
               </span>
               <span className="tabular-nums block truncate text-base font-black text-emerald-300">
@@ -357,7 +400,7 @@ export function AppShell() {
       {/* Navegación inferior con las 4 herramientas diarias del mostrador */}
       <nav
         aria-label="Navegación principal"
-        className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#E2DDD0] bg-white/98 backdrop-blur-md md:hidden"
+        className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#E2DDD0] bg-white/98 backdrop-blur-md md:hidden dark:border-[#243240] dark:bg-[#131C24]/95"
       >
         <div className="mx-auto grid max-w-md grid-cols-4 px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <button
@@ -365,8 +408,8 @@ export function AppShell() {
             onClick={() => setActiveTab("catalog")}
             className={`flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-extrabold transition ${
               activeTab === "catalog"
-                ? "bg-teal-50 text-teal-900"
-                : "text-zinc-600"
+                ? "bg-teal-50 text-teal-900 dark:bg-teal-950/70 dark:text-teal-300"
+                : "text-zinc-600 dark:text-slate-400"
             }`}
           >
             <Search
@@ -382,8 +425,8 @@ export function AppShell() {
             onClick={() => setActiveTab("cart")}
             className={`relative flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-extrabold transition ${
               activeTab === "cart"
-                ? "bg-teal-50 text-teal-900"
-                : "text-zinc-600"
+                ? "bg-teal-50 text-teal-900 dark:bg-teal-950/70 dark:text-teal-300"
+                : "text-zinc-600 dark:text-slate-400"
             }`}
           >
             <div className="relative">
@@ -393,7 +436,7 @@ export function AppShell() {
                 }`}
               />
               {itemCount > 0 && (
-                <span className="tabular-nums absolute -top-1.5 -right-3.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-700 px-1 text-[10px] font-black text-white">
+                <span className="tabular-nums absolute -top-1.5 -right-3.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-700 px-1 text-[10px] font-black text-white dark:bg-teal-500 dark:text-slate-950">
                   {itemCount}
                 </span>
               )}
@@ -406,8 +449,8 @@ export function AppShell() {
             onClick={() => setActiveTab("debtors")}
             className={`relative flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-extrabold transition ${
               activeTab === "debtors"
-                ? "bg-amber-50 text-amber-950"
-                : "text-zinc-600"
+                ? "bg-amber-50 text-amber-950 dark:bg-amber-950/60 dark:text-amber-300"
+                : "text-zinc-600 dark:text-slate-400"
             }`}
           >
             <div className="relative">
@@ -430,8 +473,8 @@ export function AppShell() {
             onClick={() => setActiveTab("history")}
             className={`flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-extrabold transition ${
               activeTab === "history"
-                ? "bg-teal-50 text-teal-900"
-                : "text-zinc-600"
+                ? "bg-teal-50 text-teal-900 dark:bg-teal-950/70 dark:text-teal-300"
+                : "text-zinc-600 dark:text-slate-400"
             }`}
           >
             <History

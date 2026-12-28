@@ -3,6 +3,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  CheckCircle2,
   ChevronDown,
   Loader2,
   Plus,
@@ -25,6 +26,7 @@ import {
   detectCategoryForProduct,
   findSimilarProduct,
 } from "@/lib/categoryDetector";
+import { CategoryIcon } from "@/components/CategoryIcon";
 import type {
   Category,
   DisplayUnit,
@@ -33,7 +35,6 @@ import type {
   ProductInput,
 } from "@/types/database";
 
-// Solo las 4 formas reales y prácticas en que se vende en la bodega
 const UNIT_OPTIONS: { value: DisplayUnit; label: string; hint: string }[] = [
   { value: "unit", label: "Unidad", hint: "Empaque, botella, bolsa" },
   { value: "kg", label: "1 Kilo", hint: "Fruta, arroz, azúcar" },
@@ -262,20 +263,20 @@ export function ProductFormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-prod-title"
-        className="max-h-[93dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+        className="max-h-[93dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl dark:border dark:border-[#243240] dark:bg-[#131C24]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#E8E5DC] bg-white px-5 py-4">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#E8E5DC] bg-white px-5 py-4 dark:border-[#243240] dark:bg-[#131C24]">
           <h2
             id="modal-prod-title"
-            className="text-lg font-extrabold text-zinc-900"
+            className="text-lg font-extrabold text-zinc-900 dark:text-slate-100"
           >
             {product ? "Editar producto" : "Agregar producto"}
           </h2>
@@ -283,7 +284,7 @@ export function ProductFormModal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar ventana"
-            className="rounded-xl p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+            className="rounded-xl p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-slate-400 dark:hover:bg-[#1A2631] dark:hover:text-white"
           >
             <X className="h-6 w-6" />
           </button>
@@ -291,8 +292,9 @@ export function ProductFormModal({
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
           {savedBanner && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm font-bold text-emerald-900">
-              ✓ {savedBanner}. Escribe el siguiente:
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm font-bold text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>{savedBanner}. Escribe el siguiente:</span>
             </div>
           )}
 
@@ -300,7 +302,7 @@ export function ProductFormModal({
           <div>
             <label
               htmlFor="prod-name"
-              className="mb-1.5 block text-sm font-bold text-zinc-900"
+              className="mb-1.5 block text-sm font-bold text-zinc-900 dark:text-slate-200"
             >
               Nombre, marca y presentación *
             </label>
@@ -313,13 +315,13 @@ export function ProductFormModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ej. Hot Dog Razzeto x3, Limón, Pepsi 500 mL"
-              className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-base font-semibold text-zinc-900 placeholder:font-normal placeholder:text-zinc-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-base font-semibold text-zinc-900 placeholder:font-normal placeholder:text-zinc-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-teal-400"
             />
 
             {similarExisting && (
-              <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2">
-                <div className="flex items-start gap-2 text-xs text-amber-950">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 dark:border-amber-700/60 dark:bg-amber-950/60">
+                <div className="flex items-start gap-2 text-xs text-amber-950 dark:text-amber-200">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                   <span>
                     Ya existe <strong>{similarExisting.name}</strong>
                     {similarExisting.brand_or_note
@@ -344,16 +346,16 @@ export function ProductFormModal({
             )}
           </div>
 
-          {/* 2. Precio principal y las 4 unidades limpias */}
+          {/* 2. Precio principal */}
           <div>
             <label
               htmlFor="prod-price"
-              className="mb-1.5 block text-sm font-bold text-zinc-900"
+              className="mb-1.5 block text-sm font-bold text-zinc-900 dark:text-slate-200"
             >
               Precio normal ({UNIT_LABELS[displayUnit].short}) *
             </label>
             <div className="relative">
-              <span className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-xl font-extrabold text-zinc-500">
+              <span className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-xl font-extrabold text-zinc-500 dark:text-slate-400">
                 S/
               </span>
               <input
@@ -364,13 +366,13 @@ export function ProductFormModal({
                 value={priceText}
                 onChange={(e) => setPriceText(e.target.value)}
                 placeholder="0.00"
-                className="tabular-nums w-full rounded-xl border border-zinc-300 py-3 pr-4 pl-12 text-2xl font-extrabold text-zinc-900 placeholder:text-zinc-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
+                className="tabular-nums w-full rounded-xl border border-zinc-300 bg-white py-3 pr-4 pl-12 text-2xl font-extrabold text-zinc-900 placeholder:text-zinc-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-100 dark:placeholder:text-slate-600 dark:focus:border-teal-400"
               />
             </div>
           </div>
 
           <div>
-            <span className="mb-1.5 block text-sm font-bold text-zinc-900">
+            <span className="mb-1.5 block text-sm font-bold text-zinc-900 dark:text-slate-200">
               ¿Cómo se vende?
             </span>
             <div className="grid grid-cols-2 gap-2">
@@ -383,8 +385,8 @@ export function ProductFormModal({
                     onClick={() => setDisplayUnit(opt.value)}
                     className={`rounded-xl border px-3.5 py-2.5 text-left transition ${
                       active
-                        ? "border-teal-700 bg-teal-700 text-white shadow-2xs"
-                        : "border-zinc-300 bg-white text-zinc-800 hover:border-zinc-400"
+                        ? "border-teal-700 bg-teal-700 text-white shadow-2xs dark:border-teal-500 dark:bg-teal-600"
+                        : "border-zinc-300 bg-white text-zinc-800 hover:border-zinc-400 dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-200"
                     }`}
                   >
                     <span className="block text-sm font-extrabold">
@@ -392,7 +394,9 @@ export function ProductFormModal({
                     </span>
                     <span
                       className={`mt-0.5 block truncate text-xs ${
-                        active ? "text-teal-100" : "text-zinc-500"
+                        active
+                          ? "text-teal-100"
+                          : "text-zinc-500 dark:text-slate-400"
                       }`}
                     >
                       {opt.hint}
@@ -403,7 +407,7 @@ export function ProductFormModal({
             </div>
 
             {isWeightUnit(displayUnit) && previewPerKg !== null && (
-              <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-950">
+              <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
                 <span className="tabular-nums">
                   1 kg: <strong>{formatSoles(previewPerKg)}</strong> · ½ kg:{" "}
                   <strong>
@@ -418,12 +422,12 @@ export function ProductFormModal({
             )}
           </div>
 
-          {/* 3. Ofertas o precios especiales por cantidad (ej. Limón 7 x S/1, ½ ciento S/5) */}
-          <div className="rounded-2xl border border-teal-200 bg-teal-50/45 p-3.5">
+          {/* 3. Ofertas o precios especiales por cantidad */}
+          <div className="rounded-2xl border border-teal-200 bg-teal-50/45 p-3.5 dark:border-teal-800/60 dark:bg-teal-950/35">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <Tag className="h-4 w-4 text-teal-800" />
-                <span className="text-sm font-extrabold text-zinc-900">
+                <Tag className="h-4 w-4 text-teal-800 dark:text-teal-400" />
+                <span className="text-sm font-extrabold text-zinc-900 dark:text-slate-100">
                   Precios por cantidad / ofertas
                 </span>
               </div>
@@ -431,27 +435,26 @@ export function ProductFormModal({
                 <button
                   type="button"
                   onClick={() => addEmptyTier("")}
-                  className="rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-extrabold text-white hover:bg-teal-800"
+                  className="rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-extrabold text-white hover:bg-teal-800 dark:bg-teal-600"
                 >
                   + Agregar
                 </button>
               )}
             </div>
-            <p className="mt-0.5 text-xs text-zinc-600">
+            <p className="mt-0.5 text-xs text-zinc-600 dark:text-slate-400">
               Ej. en Limón: <strong>7 unid. → S/ 1.00</strong> y{" "}
               <strong>½ ciento → S/ 5.00</strong>
             </p>
 
             {showTiersSection && (
               <div className="mt-3 space-y-2.5">
-                {/* Atajos rápidos para no escribir de más */}
                 <div className="flex flex-wrap gap-1">
                   {TIER_PRESETS.map((preset) => (
                     <button
                       key={preset}
                       type="button"
                       onClick={() => addEmptyTier(preset)}
-                      className="rounded-full border border-teal-300 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-900 hover:bg-teal-100"
+                      className="rounded-full border border-teal-300 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-900 hover:bg-teal-100 dark:border-teal-700 dark:bg-[#1A2631] dark:text-teal-300"
                     >
                       + {preset}
                     </button>
@@ -467,10 +470,10 @@ export function ProductFormModal({
                         updateTierRow(row.id, "label", e.target.value)
                       }
                       placeholder="Ej. 7 unid. o ½ ciento"
-                      className="min-w-0 flex-1 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold text-zinc-900 placeholder:font-normal focus:border-teal-600 focus:outline-none"
+                      className="min-w-0 flex-1 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold text-zinc-900 placeholder:font-normal focus:border-teal-600 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-100"
                     />
                     <div className="relative w-28 shrink-0">
-                      <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs font-extrabold text-zinc-500">
+                      <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs font-extrabold text-zinc-500 dark:text-slate-400">
                         S/
                       </span>
                       <input
@@ -481,14 +484,14 @@ export function ProductFormModal({
                           updateTierRow(row.id, "priceText", e.target.value)
                         }
                         placeholder="5.00"
-                        className="tabular-nums w-full rounded-xl border border-zinc-300 bg-white py-2 pr-2.5 pl-7 text-sm font-extrabold text-zinc-900 focus:border-teal-600 focus:outline-none"
+                        className="tabular-nums w-full rounded-xl border border-zinc-300 bg-white py-2 pr-2.5 pl-7 text-sm font-extrabold text-zinc-900 focus:border-teal-600 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-100"
                       />
                     </div>
                     <button
                       type="button"
                       onClick={() => removeTierRow(row.id)}
                       aria-label="Quitar oferta"
-                      className="rounded-lg p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600"
+                      className="rounded-lg p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/50 dark:hover:text-red-400"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -498,7 +501,7 @@ export function ProductFormModal({
                 <button
                   type="button"
                   onClick={() => addEmptyTier("")}
-                  className="inline-flex items-center gap-1 text-xs font-extrabold text-teal-800 hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-extrabold text-teal-800 hover:underline dark:text-teal-300"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Otra presentación u oferta
@@ -507,14 +510,16 @@ export function ProductFormModal({
             )}
           </div>
 
-          {/* 4. Nota adicional / sabores (opcional) */}
+          {/* 4. Nota adicional / sabores */}
           <div>
             <label
               htmlFor="prod-note"
-              className="mb-1.5 block text-sm font-bold text-zinc-800"
+              className="mb-1.5 block text-sm font-bold text-zinc-800 dark:text-slate-200"
             >
               Nota, saco o sabores del mismo precio{" "}
-              <span className="font-normal text-zinc-500">(opcional)</span>
+              <span className="font-normal text-zinc-500 dark:text-slate-400">
+                (opcional)
+              </span>
             </label>
             <input
               id="prod-note"
@@ -522,29 +527,37 @@ export function ProductFormModal({
               value={brandOrNote}
               onChange={(e) => setBrandOrNote(e.target.value)}
               placeholder="Ej. Saco verde, varios sabores, de pollo..."
-              className="w-full rounded-xl border border-zinc-300 px-4 py-2.5 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </div>
 
-          {/* 5. Categoría automática */}
+          {/* 5. Categoría automática con íconos SVG */}
           {categories.length > 0 && (
-            <div className="rounded-xl border border-[#E8E5DC] bg-[#FAFAF7] p-3">
+            <div className="rounded-xl border border-[#E8E5DC] bg-[#FAFAF7] p-3 dark:border-[#243240] dark:bg-[#1A2631]">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700">
-                  <Sparkles className="h-3.5 w-3.5 text-teal-700" />
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700 dark:text-slate-300">
+                  <Sparkles className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400" />
                   <span>
                     Categoría {manualCategoryId ? "elegida" : "automática"}:
                   </span>
-                  <strong className="text-zinc-900">
-                    {effectiveCategory
-                      ? `${effectiveCategory.icon} ${effectiveCategory.name}`
-                      : "Sin categoría"}
+                  <strong className="inline-flex items-center gap-1 text-zinc-900 dark:text-white">
+                    {effectiveCategory ? (
+                      <>
+                        <CategoryIcon
+                          name={effectiveCategory.name}
+                          className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400"
+                        />
+                        {effectiveCategory.name}
+                      </>
+                    ) : (
+                      "Sin categoría"
+                    )}
                   </strong>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowCategoryPicker((prev) => !prev)}
-                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-teal-800 hover:bg-teal-100/60"
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-teal-800 hover:bg-teal-100/60 dark:text-teal-300 dark:hover:bg-teal-950"
                 >
                   Cambiar
                   <ChevronDown
@@ -556,20 +569,21 @@ export function ProductFormModal({
               </div>
 
               {showCategoryPicker && (
-                <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-[#E8E5DC] pt-2.5">
+                <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-[#E8E5DC] pt-2.5 dark:border-[#2B3B4B]">
                   <button
                     type="button"
                     onClick={() => {
                       setManualCategoryId(null);
                       setShowCategoryPicker(false);
                     }}
-                    className={`rounded-full border px-3 py-1.5 text-xs font-bold ${
+                    className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-bold ${
                       manualCategoryId === null
-                        ? "border-teal-700 bg-teal-700 text-white"
-                        : "border-zinc-300 bg-white text-zinc-700"
+                        ? "border-teal-700 bg-teal-700 text-white dark:border-teal-500 dark:bg-teal-600"
+                        : "border-zinc-300 bg-white text-zinc-700 dark:border-[#2B3B4B] dark:bg-[#131C24] dark:text-slate-300"
                     }`}
                   >
-                    ✨ Automática
+                    <Sparkles className="h-3 w-3" />
+                    Automática
                   </button>
                   {categories.map((cat) => {
                     const selected = manualCategoryId === cat.id;
@@ -581,13 +595,14 @@ export function ProductFormModal({
                           setManualCategoryId(cat.id);
                           setShowCategoryPicker(false);
                         }}
-                        className={`rounded-full border px-3 py-1.5 text-xs font-bold ${
+                        className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-bold ${
                           selected
-                            ? "border-teal-700 bg-teal-700 text-white"
-                            : "border-zinc-300 bg-white text-zinc-700"
+                            ? "border-teal-700 bg-teal-700 text-white dark:border-teal-500 dark:bg-teal-600"
+                            : "border-zinc-300 bg-white text-zinc-700 dark:border-[#2B3B4B] dark:bg-[#131C24] dark:text-slate-300"
                         }`}
                       >
-                        {cat.icon} {cat.name}
+                        <CategoryIcon name={cat.name} className="h-3 w-3" />
+                        {cat.name}
                       </button>
                     );
                   })}
@@ -602,7 +617,7 @@ export function ProductFormModal({
               <button
                 type="button"
                 onClick={() => setShowAdvanced(true)}
-                className="text-xs font-bold text-zinc-500 underline-offset-2 hover:text-zinc-800 hover:underline"
+                className="text-xs font-bold text-zinc-500 underline-offset-2 hover:text-zinc-800 hover:underline dark:text-slate-400 dark:hover:text-slate-200"
               >
                 + Agregar código de barras (opcional)
               </button>
@@ -610,7 +625,7 @@ export function ProductFormModal({
               <div>
                 <label
                   htmlFor="prod-barcode"
-                  className="mb-1 block text-xs font-bold text-zinc-700"
+                  className="mb-1 block text-xs font-bold text-zinc-700 dark:text-slate-300"
                 >
                   Código de barras / QR (opcional)
                 </label>
@@ -620,14 +635,14 @@ export function ProductFormModal({
                   value={barcode}
                   onChange={(e) => setBarcode(e.target.value)}
                   placeholder="Ej. 7750182001234"
-                  className="w-full rounded-xl border border-zinc-300 px-3.5 py-2 text-sm text-zinc-900 focus:border-teal-600 focus:outline-none"
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 focus:border-teal-600 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-100"
                 />
               </div>
             )}
           </div>
 
           {error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-semibold text-red-700">
+            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-semibold text-red-700 dark:border-red-800 dark:bg-red-950/60 dark:text-red-300">
               {error}
             </div>
           )}
@@ -636,7 +651,7 @@ export function ProductFormModal({
             <button
               type="submit"
               disabled={saving}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 py-3.5 text-base font-extrabold text-white shadow-xs transition hover:bg-teal-800 active:scale-[0.99] disabled:opacity-60"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 py-3.5 text-base font-extrabold text-white shadow-xs transition hover:bg-teal-800 active:scale-[0.99] disabled:opacity-60 dark:bg-teal-600 dark:hover:bg-teal-500"
             >
               {saving && <Loader2 className="h-5 w-5 animate-spin" />}
               {product ? "Guardar cambios" : "Guardar producto"}
@@ -647,7 +662,7 @@ export function ProductFormModal({
                 type="button"
                 disabled={saving}
                 onClick={() => void saveInternal(true)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-teal-700 bg-teal-50 py-3 text-sm font-extrabold text-teal-900 transition hover:bg-teal-100 disabled:opacity-60"
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-teal-700 bg-teal-50 py-3 text-sm font-extrabold text-teal-900 transition hover:bg-teal-100 disabled:opacity-60 dark:border-teal-500/60 dark:bg-teal-950/60 dark:text-teal-300"
               >
                 <Plus className="h-4 w-4" />
                 Guardar y agregar otro seguido
@@ -660,20 +675,20 @@ export function ProductFormModal({
                   <button
                     type="button"
                     onClick={() => setConfirmDelete(true)}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-bold text-red-600 hover:bg-red-50"
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-bold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50"
                   >
                     <Trash2 className="h-4 w-4" />
                     Eliminar producto
                   </button>
                 ) : (
-                  <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3">
-                    <span className="flex-1 text-xs font-bold text-red-900">
+                  <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 dark:border-red-800 dark:bg-red-950/60">
+                    <span className="flex-1 text-xs font-bold text-red-900 dark:text-red-200">
                       ¿Eliminar “{product.name}”?
                     </span>
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(false)}
-                      className="rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-zinc-700"
+                      className="rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-zinc-700 dark:bg-[#1A2631] dark:text-slate-200"
                     >
                       Cancelar
                     </button>
