@@ -495,10 +495,10 @@ export function SettingsView({
           <div className="rounded-xl bg-[#FAFAF7] p-3 dark:bg-[#1A2631]">
             <QrCode className="h-5 w-5 text-teal-700 dark:text-teal-400" />
             <p className="mt-1.5 text-xs font-extrabold text-zinc-900 dark:text-slate-100">
-              Escáner QR / Barras
+              Escáner de Barras / QR
             </p>
             <p className="mt-0.5 text-[11px] text-zinc-600 dark:text-slate-400">
-              Campo de código listo para cámara.
+              Activo con cámara en Precios y Cuenta.
             </p>
           </div>
         </div>

@@ -11,6 +11,7 @@ import {
   Pencil,
   Plus,
   Scale,
+  ScanBarcode,
   Search,
   Tag,
   WifiOff,
@@ -28,6 +29,7 @@ import { useCart } from "@/modules/pos/CartContext";
 import { WeightCalculatorModal } from "./WeightCalculatorModal";
 import { ProductFormModal } from "./ProductFormModal";
 import { BulkAddModal } from "./BulkAddModal";
+import { BarcodeScannerModal } from "./BarcodeScannerModal";
 import type { PriceTier, Product, ProductInput } from "@/types/database";
 
 const PAGE_SIZE = 18;
@@ -35,7 +37,11 @@ const PAGE_SIZE = 18;
 type SaleFilter = "all" | "weight" | "unit";
 type SortOrder = "az" | "recent" | "price_asc";
 
-export function CatalogView() {
+interface CatalogViewProps {
+  onGoToCart?: () => void;
+}
+
+export function CatalogView({ onGoToCart }: CatalogViewProps) {
   const {
     products,
     categories,
@@ -66,7 +72,9 @@ export function CatalogView() {
   const [weightProduct, setWeightProduct] = useState<Product | null>(null);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [defaultNewBarcode, setDefaultNewBarcode] = useState("");
   const [showBulkModal, setShowBulkModal] = useState(false);
+  const [showScannerModal, setShowScannerModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const categoryMap = useMemo(() => {
@@ -190,27 +198,38 @@ export function CatalogView() {
       {/* Cabecera fija con buscador */}
       <div className="sticky top-0 z-20 border-b border-[#E4E0D5] bg-[#FAFAF7]/95 px-3.5 pt-3 pb-2.5 backdrop-blur-md dark:border-[#243240] dark:bg-[#0B1116]/95">
         <div className="mx-auto max-w-3xl space-y-2.5">
-          <div className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-4 h-5 w-5 text-zinc-500 dark:text-slate-400" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar producto (ej. Hot dog, limón, Pepsi...)"
-              aria-label="Buscar producto"
-              className="w-full rounded-2xl border-2 border-[#D6D1C4] bg-white py-3.5 pr-20 pl-12 text-base font-semibold text-zinc-950 shadow-2xs placeholder:font-normal placeholder:text-zinc-400 focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#131C24] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-teal-500"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                aria-label="Borrar búsqueda"
-                className="absolute right-2 inline-flex items-center gap-1 rounded-xl bg-zinc-100 px-3 py-1.5 text-xs font-extrabold text-zinc-700 hover:bg-zinc-200 dark:bg-[#1A2631] dark:text-slate-200 dark:hover:bg-[#243240]"
-              >
-                <X className="h-4 w-4" />
-                Borrar
-              </button>
-            )}
+          <div className="flex items-stretch gap-2">
+            <div className="relative flex min-w-0 flex-1 items-center">
+              <Search className="pointer-events-none absolute left-3.5 h-5 w-5 text-zinc-500 dark:text-slate-400" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar producto (ej. Hot dog, limón, Pepsi...)"
+                aria-label="Buscar producto"
+                className="w-full rounded-2xl border-2 border-[#D6D1C4] bg-white py-3.5 pr-11 pl-11 text-base font-semibold text-zinc-950 shadow-2xs placeholder:font-normal placeholder:text-zinc-400 focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#131C24] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-teal-500"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="Borrar búsqueda"
+                  className="absolute right-2 rounded-xl bg-zinc-100 p-1.5 text-zinc-700 hover:bg-zinc-200 dark:bg-[#1A2631] dark:text-slate-200 dark:hover:bg-[#243240]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowScannerModal(true)}
+              aria-label="Escanear código de barras con la cámara"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-teal-700 px-3.5 py-3 text-xs font-extrabold text-white shadow-2xs transition hover:bg-teal-800 active:scale-95 dark:bg-teal-600 dark:hover:bg-teal-500"
+            >
+              <ScanBarcode className="h-5 w-5" />
+              <span>Escanear</span>
+            </button>
           </div>
 
           <div
@@ -430,6 +449,14 @@ export function CatalogView() {
                                 <Scale className="h-3 w-3" />A granel
                               </span>
                             )}
+                            {product.barcode && (
+                              <span
+                                title={`Código: ${product.barcode}`}
+                                className="inline-flex items-center gap-1 rounded-md bg-teal-50 px-1.5 py-0.5 text-[11px] font-bold text-teal-800 dark:bg-teal-950/60 dark:text-teal-300"
+                              >
+                                <ScanBarcode className="h-3 w-3" />
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -574,7 +601,10 @@ export function CatalogView() {
 
       <button
         type="button"
-        onClick={() => setShowCreateModal(true)}
+        onClick={() => {
+          setDefaultNewBarcode("");
+          setShowCreateModal(true);
+        }}
         className="fixed right-4 bottom-24 z-30 flex min-h-[50px] items-center gap-2 rounded-2xl bg-teal-800 px-5 py-3 text-sm font-extrabold text-white shadow-lg shadow-teal-950/25 transition hover:bg-teal-900 active:scale-95 md:right-8 md:bottom-8 dark:bg-teal-600 dark:shadow-black/40 dark:hover:bg-teal-500"
       >
         <Plus className="h-5 w-5 stroke-[2.5]" />
@@ -604,9 +634,14 @@ export function CatalogView() {
           categories={categories}
           existingProducts={products}
           defaultName={query.trim()}
-          onClose={() => setShowCreateModal(false)}
+          defaultBarcode={defaultNewBarcode}
+          onClose={() => {
+            setShowCreateModal(false);
+            setDefaultNewBarcode("");
+          }}
           onSwitchToEdit={(existing) => {
             setShowCreateModal(false);
+            setDefaultNewBarcode("");
             setEditingProduct(existing);
           }}
           onSave={handleSaveProduct}
@@ -619,6 +654,7 @@ export function CatalogView() {
           categories={categories}
           existingProducts={products}
           onClose={() => setEditingProduct(null)}
+          onSwitchToEdit={(existing) => setEditingProduct(existing)}
           onSave={handleSaveProduct}
           onDelete={handleDeleteProduct}
         />
@@ -629,6 +665,20 @@ export function CatalogView() {
           categories={categories}
           onClose={() => setShowBulkModal(false)}
           onSaveBulk={handleSaveBulk}
+        />
+      )}
+
+      {showScannerModal && (
+        <BarcodeScannerModal
+          mode="counter"
+          onClose={() => setShowScannerModal(false)}
+          onCreateNewWithBarcode={(scanned) => {
+            setDefaultNewBarcode(scanned);
+            setShowCreateModal(true);
+          }}
+          onEditProduct={(prod) => setEditingProduct(prod)}
+          onOpenWeightCalculator={(prod) => setWeightProduct(prod)}
+          onGoToCart={onGoToCart}
         />
       )}
     </div>

@@ -347,7 +347,9 @@ export function AppShell() {
 
       {/* Contenido principal */}
       <main className="flex-1">
-        {activeTab === "catalog" && <CatalogView />}
+        {activeTab === "catalog" && (
+          <CatalogView onGoToCart={() => setActiveTab("cart")} />
+        )}
         {activeTab === "cart" && (
           <CartView
             onGoToCatalog={() => setActiveTab("catalog")}

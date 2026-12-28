@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Loader2,
   Plus,
+  ScanBarcode,
   Sparkles,
   Tag,
   Trash2,
@@ -26,7 +27,9 @@ import {
   detectCategoryForProduct,
   findSimilarProduct,
 } from "@/lib/categoryDetector";
+import { cleanBarcode, findProductByBarcode } from "@/lib/barcodeScanner";
 import { CategoryIcon } from "@/components/CategoryIcon";
+import { BarcodeScannerModal } from "./BarcodeScannerModal";
 import type {
   Category,
   DisplayUnit,
@@ -62,6 +65,7 @@ interface ProductFormModalProps {
   categories: Category[];
   existingProducts: Product[];
   defaultName?: string;
+  defaultBarcode?: string;
   onClose: () => void;
   onSwitchToEdit?: (existing: Product) => void;
   onSave: (input: ProductInput, existingId?: string) => Promise<void>;
@@ -73,6 +77,7 @@ export function ProductFormModal({
   categories,
   existingProducts,
   defaultName = "",
+  defaultBarcode = "",
   onClose,
   onSwitchToEdit,
   onSave,
@@ -107,8 +112,8 @@ export function ProductFormModal({
     product?.category_id ?? null
   );
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(Boolean(product?.barcode));
-  const [barcode, setBarcode] = useState(product?.barcode ?? "");
+  const [barcode, setBarcode] = useState(product?.barcode ?? defaultBarcode);
+  const [showBarcodePicker, setShowBarcodePicker] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -132,6 +137,14 @@ export function ProductFormModal({
   const similarExisting = useMemo(
     () => findSimilarProduct(name, brandOrNote, existingProducts, product?.id),
     [name, brandOrNote, existingProducts, product?.id]
+  );
+
+  const duplicateBarcodeOwner = useMemo(
+    () =>
+      barcode.trim()
+        ? findProductByBarcode(existingProducts, barcode, product?.id)
+        : null,
+    [barcode, existingProducts, product?.id]
   );
 
   const numericPrice = useMemo(() => parseSolesInput(priceText), [priceText]);
@@ -211,7 +224,7 @@ export function ProductFormModal({
           display_unit: displayUnit,
           display_price: numericPrice,
           price_tiers: parsedTiers,
-          barcode: barcode.trim() || null,
+          barcode: cleanBarcode(barcode) || null,
         },
         product?.id
       );
@@ -611,32 +624,53 @@ export function ProductFormModal({
             </div>
           )}
 
-          {/* Código de barras opcional */}
+          {/* Código de barras con botón de cámara */}
           <div>
-            {!showAdvanced ? (
+            <label
+              htmlFor="prod-barcode"
+              className="mb-1.5 block text-sm font-bold text-zinc-800 dark:text-slate-200"
+            >
+              Código de barras{" "}
+              <span className="font-normal text-zinc-500 dark:text-slate-400">
+                (opcional)
+              </span>
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="prod-barcode"
+                type="text"
+                inputMode="numeric"
+                value={barcode}
+                onChange={(e) => setBarcode(e.target.value)}
+                placeholder="Ej. 7750182001234"
+                className="tabular-nums min-w-0 flex-1 rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-zinc-900 placeholder:font-normal placeholder:text-zinc-400 focus:border-teal-600 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-100 dark:placeholder:text-slate-500"
+              />
               <button
                 type="button"
-                onClick={() => setShowAdvanced(true)}
-                className="text-xs font-bold text-zinc-500 underline-offset-2 hover:text-zinc-800 hover:underline dark:text-slate-400 dark:hover:text-slate-200"
+                onClick={() => setShowBarcodePicker(true)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-teal-700 bg-teal-50 px-3.5 py-2.5 text-xs font-extrabold text-teal-900 transition hover:bg-teal-100 active:scale-95 dark:border-teal-500 dark:bg-teal-950/60 dark:text-teal-200 dark:hover:bg-teal-900/70"
               >
-                + Agregar código de barras (opcional)
+                <ScanBarcode className="h-4 w-4" />
+                Escanear
               </button>
-            ) : (
-              <div>
-                <label
-                  htmlFor="prod-barcode"
-                  className="mb-1 block text-xs font-bold text-zinc-700 dark:text-slate-300"
-                >
-                  Código de barras / QR (opcional)
-                </label>
-                <input
-                  id="prod-barcode"
-                  type="text"
-                  value={barcode}
-                  onChange={(e) => setBarcode(e.target.value)}
-                  placeholder="Ej. 7750182001234"
-                  className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 focus:border-teal-600 focus:outline-none dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-100"
-                />
+            </div>
+
+            {duplicateBarcodeOwner && (
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 dark:border-amber-700/60 dark:bg-amber-950/60">
+                <span className="text-xs font-semibold text-amber-950 dark:text-amber-200">
+                  Este código ya pertenece a{" "}
+                  <strong>{duplicateBarcodeOwner.name}</strong> (
+                  {formatSoles(duplicateBarcodeOwner.display_price)})
+                </span>
+                {onSwitchToEdit && (
+                  <button
+                    type="button"
+                    onClick={() => onSwitchToEdit(duplicateBarcodeOwner)}
+                    className="shrink-0 rounded-lg bg-amber-600 px-2.5 py-1.5 text-xs font-extrabold text-white"
+                  >
+                    Editar ese
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -706,6 +740,17 @@ export function ProductFormModal({
             )}
           </div>
         </form>
+
+        {showBarcodePicker && (
+          <BarcodeScannerModal
+            mode="pick"
+            onClose={() => setShowBarcodePicker(false)}
+            onPickBarcode={(scanned) => {
+              setBarcode(scanned);
+              setShowBarcodePicker(false);
+            }}
+          />
+        )}
       </div>
     </div>
   );

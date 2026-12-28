@@ -14,6 +14,7 @@ import {
   Receipt,
   RotateCcw,
   Save,
+  ScanBarcode,
   Smartphone,
   Sparkles,
   Trash2,
@@ -27,9 +28,17 @@ import {
   roundMoney,
 } from "@/lib/pricing";
 import { useStore } from "@/modules/store/StoreContext";
+import { BarcodeScannerModal } from "@/modules/catalog/BarcodeScannerModal";
+import { WeightCalculatorModal } from "@/modules/catalog/WeightCalculatorModal";
+import { ProductFormModal } from "@/modules/catalog/ProductFormModal";
 import { SaleReceiptModal } from "@/modules/sales/SaleReceiptModal";
 import { useCart } from "./CartContext";
-import type { PaymentMethod, SaleRecord } from "@/types/database";
+import type {
+  PaymentMethod,
+  Product,
+  ProductInput,
+  SaleRecord,
+} from "@/types/database";
 
 interface CartViewProps {
   onGoToCatalog: () => void;
@@ -42,11 +51,22 @@ export function CartView({
   onGoToHistory,
   onOpenDebtorSheet,
 }: CartViewProps) {
-  const { store, debtors, recordSale, updateSaleDetails, deleteSale } =
-    useStore();
+  const {
+    store,
+    products,
+    categories,
+    debtors,
+    createProduct,
+    updateProduct,
+    deleteProduct,
+    recordSale,
+    updateSaleDetails,
+    deleteSale,
+  } = useStore();
   const {
     items,
     total,
+    addWeightProduct,
     addCustomLine,
     overrideLineSubtotal,
     resetLineSubtotal,
@@ -68,6 +88,14 @@ export function CartView({
     null
   );
   const [showSavedModal, setShowSavedModal] = useState(false);
+  const [showScannerModal, setShowScannerModal] = useState(false);
+  const [scannerWeightProduct, setScannerWeightProduct] =
+    useState<Product | null>(null);
+  const [scannerEditProduct, setScannerEditProduct] =
+    useState<Product | null>(null);
+  const [scannerNewBarcode, setScannerNewBarcode] = useState<string | null>(
+    null
+  );
 
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -187,7 +215,7 @@ export function CartView({
 
   return (
     <div className="mx-auto max-w-2xl px-4 pt-4 pb-28 md:pb-10">
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex items-center justify-between gap-2">
         <div>
           <h2 className="text-xl font-extrabold text-zinc-900 dark:text-slate-100">
             Cuenta del cliente
@@ -197,16 +225,27 @@ export function CartView({
           </p>
         </div>
 
-        {items.length > 0 && (
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setConfirmClear(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-extrabold text-zinc-700 hover:bg-zinc-50 dark:border-[#2B3B4B] dark:bg-[#131C24] dark:text-slate-200 dark:hover:bg-[#1A2631]"
+            onClick={() => setShowScannerModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-extrabold text-white hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Vaciar
+            <ScanBarcode className="h-4 w-4" />
+            Escanear
           </button>
-        )}
+
+          {items.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setConfirmClear(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-extrabold text-zinc-700 hover:bg-zinc-50 dark:border-[#2B3B4B] dark:bg-[#131C24] dark:text-slate-200 dark:hover:bg-[#1A2631]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Vaciar
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Confirmación tras guardar venta o fiado */}
@@ -836,6 +875,67 @@ export function CartView({
           onDeleteSale={async (id) => {
             await deleteSale(id);
             setLastSavedSale(null);
+          }}
+        />
+      )}
+
+      {showScannerModal && (
+        <BarcodeScannerModal
+          mode="counter"
+          onClose={() => setShowScannerModal(false)}
+          onCreateNewWithBarcode={(code) => setScannerNewBarcode(code)}
+          onEditProduct={(prod) => setScannerEditProduct(prod)}
+          onOpenWeightCalculator={(prod) => setScannerWeightProduct(prod)}
+        />
+      )}
+
+      {scannerWeightProduct && (
+        <WeightCalculatorModal
+          product={scannerWeightProduct}
+          onClose={() => setScannerWeightProduct(null)}
+          onAddToCart={(grams, explicitAmount) => {
+            addWeightProduct(scannerWeightProduct, grams, explicitAmount);
+          }}
+          onEditProduct={() => setScannerEditProduct(scannerWeightProduct)}
+        />
+      )}
+
+      {scannerNewBarcode !== null && (
+        <ProductFormModal
+          categories={categories}
+          existingProducts={products}
+          defaultBarcode={scannerNewBarcode}
+          onClose={() => setScannerNewBarcode(null)}
+          onSwitchToEdit={(existing) => {
+            setScannerNewBarcode(null);
+            setScannerEditProduct(existing);
+          }}
+          onSave={async (input: ProductInput, existingId?: string) => {
+            if (existingId) {
+              await updateProduct(existingId, input);
+            } else {
+              await createProduct(input);
+            }
+          }}
+        />
+      )}
+
+      {scannerEditProduct && (
+        <ProductFormModal
+          product={scannerEditProduct}
+          categories={categories}
+          existingProducts={products}
+          onClose={() => setScannerEditProduct(null)}
+          onSwitchToEdit={(existing) => setScannerEditProduct(existing)}
+          onSave={async (input: ProductInput, existingId?: string) => {
+            if (existingId) {
+              await updateProduct(existingId, input);
+            } else {
+              await createProduct(input);
+            }
+          }}
+          onDelete={async (id) => {
+            await deleteProduct(id);
           }}
         />
       )}

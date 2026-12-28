@@ -73,6 +73,7 @@ interface StoreContextValue {
   createProduct: (input: ProductInput) => Promise<Product>;
   createBulkProducts: (inputs: ProductInput[]) => Promise<number>;
   updateProduct: (id: string, input: ProductInput) => Promise<Product>;
+  assignProductBarcode: (id: string, barcode: string) => Promise<Product>;
   deleteProduct: (id: string) => Promise<void>;
   recordSale: (
     input: SaleCreateInput
@@ -885,6 +886,35 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [store]
   );
 
+  const assignProductBarcode = useCallback(
+    async (id: string, barcode: string): Promise<Product> => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      const cleanCode = barcode.trim();
+      if (!cleanCode) throw new Error("El código de barras está vacío.");
+
+      const updated = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: updateErr } = await supabase
+          .from("products")
+          .update({ barcode: cleanCode })
+          .eq("id", id)
+          .eq("store_id", store.id)
+          .select("*")
+          .single();
+
+        if (updateErr) throw new Error(updateErr.message);
+        if (!data) throw new Error("No se pudo guardar el código de barras.");
+        return normalizeProductRow(data as Record<string, unknown>);
+      });
+
+      setProducts((prev) =>
+        sortProductsEs(prev.map((p) => (p.id === id ? updated : p)))
+      );
+      return updated;
+    },
+    [store]
+  );
+
   const deleteProduct = useCallback(
     async (id: string) => {
       if (!store) throw new Error("No hay una bodega activa.");
@@ -1517,6 +1547,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       createProduct,
       createBulkProducts,
       updateProduct,
+      assignProductBarcode,
       deleteProduct,
       recordSale,
       updateSaleDetails,
@@ -1554,6 +1585,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       createProduct,
       createBulkProducts,
       updateProduct,
+      assignProductBarcode,
       deleteProduct,
       recordSale,
       updateSaleDetails,

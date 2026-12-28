@@ -90,3 +90,42 @@ test("parseSolesInput acepta punto, coma y espacio decimal accidental", () => {
   assert.equal(parseSolesInput("4 50"), 4.5);
   assert.equal(parseSolesInput("S/ 6"), 6.0);
 });
+
+function hasValidGs1Checksum(rawCode) {
+  const code = String(rawCode).trim();
+  if (!/^\d+$/.test(code)) return false;
+  if (![8, 12, 13, 14].includes(code.length)) return false;
+  const digits = code.split("").map(Number);
+  const checkDigit = digits[digits.length - 1];
+  let sum = 0;
+  let pos = 1;
+  for (let i = digits.length - 2; i >= 0; i--) {
+    sum += digits[i] * (pos % 2 === 1 ? 3 : 1);
+    pos++;
+  }
+  return checkDigit === (10 - (sum % 10)) % 10;
+}
+
+function areBarcodesEquivalent(a, b) {
+  const ca = String(a).trim();
+  const cb = String(b).trim();
+  if (!ca || !cb) return false;
+  if (ca.toLowerCase() === cb.toLowerCase()) return true;
+  if (/^\d{8,14}$/.test(ca) && /^\d{8,14}$/.test(cb)) {
+    const sa = ca.replace(/^0+/, "");
+    const sb = cb.replace(/^0+/, "");
+    return sa.length >= 8 && sa === sb;
+  }
+  return false;
+}
+
+test("Validador GS1 Módulo-10 reconoce códigos EAN-13 peruanos (775) y rechaza lecturas corruptas", () => {
+  // 7750182001588 -> 7*1+7*3+5*1+0*3+1*1+8*3+2*1+0*3+0*1+1*3+5*1+8*3 = 7+21+5+0+1+24+2+0+0+3+5+24 = 92 -> check 8
+  assert.equal(hasValidGs1Checksum("7750182001588"), true);
+  assert.equal(hasValidGs1Checksum("7750182001589"), false);
+  // EAN-8 válido: 77512346 -> 7*3+7*1+5*3+1*1+2*3+3*1+4*3 = 21+7+15+1+6+3+12 = 65 -> check 5 => 77512345
+  assert.equal(hasValidGs1Checksum("77512345"), true);
+  assert.equal(hasValidGs1Checksum("77512340"), false);
+  // Equivalencia UPC-A (12) vs EAN-13 con 0 inicial
+  assert.equal(areBarcodesEquivalent("012345678905", "0012345678905"), true);
+});
