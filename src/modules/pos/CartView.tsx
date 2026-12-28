@@ -5,13 +5,17 @@ import {
   ArrowLeft,
   Banknote,
   Check,
+  CheckCircle2,
+  Loader2,
   Minus,
   Pencil,
   Plus,
   Receipt,
   RotateCcw,
+  Save,
   Sparkles,
   Trash2,
+  User,
   X,
 } from "lucide-react";
 import {
@@ -20,13 +24,18 @@ import {
   parseSolesInput,
   roundMoney,
 } from "@/lib/pricing";
+import { useStore } from "@/modules/store/StoreContext";
+import { SaleReceiptModal } from "@/modules/sales/SaleReceiptModal";
 import { useCart } from "./CartContext";
+import type { PaymentMethod, SaleRecord } from "@/types/database";
 
 interface CartViewProps {
   onGoToCatalog: () => void;
+  onGoToHistory: () => void;
 }
 
-export function CartView({ onGoToCatalog }: CartViewProps) {
+export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
+  const { store, recordSale, updateSaleDetails, deleteSale } = useStore();
   const {
     items,
     total,
@@ -40,13 +49,19 @@ export function CartView({ onGoToCatalog }: CartViewProps) {
   } = useCart();
 
   const [paidInput, setPaidInput] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
+  const [saleNote, setSaleNote] = useState("");
+  const [savingSale, setSavingSale] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [lastSavedSale, setLastSavedSale] = useState<SaleRecord | null>(null);
+  const [showSavedModal, setShowSavedModal] = useState(false);
+
   const [confirmClear, setConfirmClear] = useState(false);
 
-  // Edición puntual del precio de un ítem (ej. palta madura de S/ 3 a S/ 2)
   const [editingLineId, setEditingLineId] = useState<string | null>(null);
   const [editingPriceText, setEditingPriceText] = useState("");
 
-  // Sumar monto libre o descuento puntual
   const [showCustomBox, setShowCustomBox] = useState(false);
   const [customMode, setCustomMode] = useState<"charge" | "discount">("discount");
   const [customLabel, setCustomLabel] = useState("");
@@ -62,7 +77,6 @@ export function CartView({ onGoToCatalog }: CartViewProps) {
     [paidAmount, total]
   );
 
-  // Sugerencia de redondeo a sol entero inferior (ej. S/ 15.30 -> S/ 15.00)
   const floorTotal = Math.floor(total);
   const roundingDiff = roundMoney(total - floorTotal);
   const canSuggestRounding =
@@ -71,8 +85,46 @@ export function CartView({ onGoToCatalog }: CartViewProps) {
   function handleClear() {
     clearCart();
     setPaidInput("");
+    setCustomerName("");
+    setSaleNote("");
+    setPaymentMethod("cash");
     setConfirmClear(false);
     setEditingLineId(null);
+    setSaveError(null);
+  }
+
+  async function handleSaveSale() {
+    if (items.length === 0) return;
+    setSaveError(null);
+    setSavingSale(true);
+    try {
+      const saved = await recordSale({
+        customer_name: customerName.trim() || null,
+        payment_method: paymentMethod,
+        items,
+        total,
+        amount_paid: paidAmount > 0 ? paidAmount : null,
+        change_given:
+          paidAmount >= total && paidAmount > 0 ? changeAmount : null,
+        notes: saleNote.trim() || null,
+      });
+
+      setLastSavedSale(saved);
+      clearCart();
+      setPaidInput("");
+      setCustomerName("");
+      setSaleNote("");
+      setPaymentMethod("cash");
+      setEditingLineId(null);
+    } catch (err) {
+      setSaveError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo guardar la cuenta. Intenta nuevamente."
+      );
+    } finally {
+      setSavingSale(false);
+    }
   }
 
   function startEditPrice(lineId: string, currentSubtotal: number) {
@@ -110,7 +162,7 @@ export function CartView({ onGoToCatalog }: CartViewProps) {
             Cuenta del cliente
           </h2>
           <p className="text-xs font-medium text-zinc-600">
-            Toca cualquier precio si necesitas hacer una rebaja solo en esta venta
+            Toca cualquier precio si necesitas rebajarlo solo para esta venta
           </p>
         </div>
 
@@ -121,15 +173,42 @@ export function CartView({ onGoToCatalog }: CartViewProps) {
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-extrabold text-zinc-700 hover:bg-zinc-50"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Nueva cuenta
+            Vaciar
           </button>
         )}
       </div>
 
+      {/* Confirmación de última cuenta recién guardada */}
+      {lastSavedSale && items.length === 0 && (
+        <div className="mb-4 rounded-2xl border border-emerald-300 bg-emerald-50 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
+              <div>
+                <p className="text-sm font-extrabold text-emerald-950">
+                  ¡Cuenta guardada en el historial!
+                </p>
+                <p className="mt-0.5 text-xs font-semibold text-emerald-900">
+                  {lastSavedSale.customer_name || "Cliente mostrador"} · Total:{" "}
+                  <strong>{formatSoles(lastSavedSale.total)}</strong>
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSavedModal(true)}
+              className="shrink-0 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-extrabold text-white hover:bg-emerald-800"
+            >
+              Ver boleta
+            </button>
+          </div>
+        </div>
+      )}
+
       {confirmClear && (
         <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-3.5">
           <span className="text-sm font-bold text-amber-950">
-            ¿Limpiar la cuenta actual para atender al siguiente cliente?
+            ¿Vaciar la cuenta sin guardarla en el historial?
           </span>
           <div className="flex shrink-0 gap-2">
             <button
@@ -142,34 +221,42 @@ export function CartView({ onGoToCatalog }: CartViewProps) {
             <button
               type="button"
               onClick={handleClear}
-              className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white"
+              className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-bold text-white"
             >
-              Sí, limpiar
+              Sí, vaciar
             </button>
           </div>
         </div>
       )}
 
       {items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-14 text-center">
+        <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-50 text-teal-700">
             <Receipt className="h-6 w-6" />
           </div>
           <p className="text-base font-bold text-zinc-800">
-            La cuenta está vacía
+            Lista para una nueva cuenta
           </p>
           <p className="mt-1 text-sm text-zinc-500">
-            Busca productos en el catálogo y súmalos para calcular el total y el
-            vuelto del cliente.
+            Suma productos desde Precios o revisa cuentas anteriores en Historial.
           </p>
-          <button
-            type="button"
-            onClick={onGoToCatalog}
-            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-3 text-sm font-extrabold text-white hover:bg-teal-800"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Ir a buscar precios
-          </button>
+          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={onGoToCatalog}
+              className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-3 text-sm font-extrabold text-white hover:bg-teal-800"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Ir a buscar precios
+            </button>
+            <button
+              type="button"
+              onClick={onGoToHistory}
+              className="inline-flex items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm font-extrabold text-zinc-800 hover:bg-zinc-50"
+            >
+              Ver cuentas pasadas
+            </button>
+          </div>
         </div>
       ) : (
         <div className="space-y-4">
@@ -246,7 +333,6 @@ export function CartView({ onGoToCatalog }: CartViewProps) {
                         </button>
                       )}
 
-                      {/* Precio tocable para rebajar solo en esta venta */}
                       {item.saleType !== "custom" ? (
                         <button
                           type="button"
@@ -280,7 +366,6 @@ export function CartView({ onGoToCatalog }: CartViewProps) {
                     </div>
                   </div>
 
-                  {/* Editor rápido en línea para rebaja puntual (ej. palta madura) */}
                   {isEditingThis && (
                     <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-2.5">
                       <span className="text-xs font-bold text-amber-950">
@@ -325,7 +410,7 @@ export function CartView({ onGoToCatalog }: CartViewProps) {
             })}
           </div>
 
-          {/* Botones rápidos: Redondear cuenta a la casera + Monto suelto / Descuento */}
+          {/* Redondeo / Monto suelto */}
           <div className="flex flex-wrap items-center gap-2">
             {canSuggestRounding && (
               <button
@@ -440,7 +525,10 @@ export function CartView({ onGoToCatalog }: CartViewProps) {
             <div className="mb-3 flex items-center gap-2">
               <Banknote className="h-5 w-5 text-teal-700" />
               <h3 className="text-base font-extrabold text-zinc-900">
-                Calculadora de vuelto
+                Calculadora de vuelto{" "}
+                <span className="text-xs font-normal text-zinc-500">
+                  (también queda registrado en la boleta)
+                </span>
               </h3>
             </div>
 
@@ -477,7 +565,7 @@ export function CartView({ onGoToCatalog }: CartViewProps) {
                 inputMode="decimal"
                 value={paidInput}
                 onChange={(e) => setPaidInput(e.target.value)}
-                placeholder="¿Con cuánto paga el cliente?"
+                placeholder="¿Con cuánto paga el cliente? (opcional)"
                 className="tabular-nums w-full rounded-xl border border-zinc-300 bg-[#FAFAF7] py-3 pr-4 pl-12 text-xl font-extrabold text-zinc-900 placeholder:text-sm placeholder:font-medium placeholder:text-zinc-400 focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
               />
             </div>
@@ -500,6 +588,88 @@ export function CartView({ onGoToCatalog }: CartViewProps) {
             )}
           </div>
 
+          {/* Datos opcionales para guardar la cuenta en el historial */}
+          <div className="space-y-3 rounded-2xl border border-teal-200 bg-white p-5 shadow-2xs">
+            <h3 className="text-base font-extrabold text-zinc-950">
+              Guardar cuenta realizada
+            </h3>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("cash")}
+                className={`rounded-xl border py-2.5 text-xs font-extrabold transition ${
+                  paymentMethod === "cash"
+                    ? "border-teal-700 bg-teal-700 text-white"
+                    : "border-zinc-300 bg-[#FAFAF7] text-zinc-800"
+                }`}
+              >
+                💵 Efectivo
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("yape_plin")}
+                className={`rounded-xl border py-2.5 text-xs font-extrabold transition ${
+                  paymentMethod === "yape_plin"
+                    ? "border-purple-700 bg-purple-700 text-white"
+                    : "border-zinc-300 bg-[#FAFAF7] text-zinc-800"
+                }`}
+              >
+                📱 Yape / Plin
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("credit")}
+                className={`rounded-xl border py-2.5 text-xs font-extrabold transition ${
+                  paymentMethod === "credit"
+                    ? "border-amber-600 bg-amber-600 text-white"
+                    : "border-zinc-300 bg-[#FAFAF7] text-zinc-800"
+                }`}
+              >
+                📝 Fiado
+              </button>
+            </div>
+
+            <div className="relative">
+              <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+              <input
+                type="text"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                placeholder="Nombre del cliente (opcional — ej. Sra. Carmen)"
+                className="w-full rounded-xl border border-zinc-300 bg-[#FAFAF7] py-2.5 pr-3.5 pl-10 text-sm font-semibold text-zinc-900 placeholder:font-normal placeholder:text-zinc-400 focus:border-teal-600 focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <input
+              type="text"
+              value={saleNote}
+              onChange={(e) => setSaleNote(e.target.value)}
+              placeholder="Nota opcional (ej. mandó a su hijo, llevó envase...)"
+              className="w-full rounded-xl border border-zinc-200 bg-[#FAFAF7] px-3.5 py-2 text-xs font-medium text-zinc-900 placeholder:text-zinc-400 focus:border-teal-600 focus:bg-white focus:outline-none"
+            />
+
+            {saveError && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700">
+                {saveError}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={savingSale}
+              onClick={() => void handleSaveSale()}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 py-4 text-base font-black text-white shadow-sm transition hover:bg-teal-800 active:scale-[0.99] disabled:opacity-60"
+            >
+              {savingSale ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <Save className="h-5 w-5" />
+              )}
+              Guardar cuenta · {formatSoles(total)}
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={onGoToCatalog}
@@ -509,6 +679,23 @@ export function CartView({ onGoToCatalog }: CartViewProps) {
             Seguir agregando productos
           </button>
         </div>
+      )}
+
+      {showSavedModal && lastSavedSale && (
+        <SaleReceiptModal
+          sale={lastSavedSale}
+          storeName={store?.name ?? "Bodega La Esquina"}
+          onClose={() => setShowSavedModal(false)}
+          onUpdateDetails={async (id, updates) => {
+            const updated = await updateSaleDetails(id, updates);
+            setLastSavedSale(updated);
+            return updated;
+          }}
+          onDeleteSale={async (id) => {
+            await deleteSale(id);
+            setLastSavedSale(null);
+          }}
+        />
       )}
     </div>
   );

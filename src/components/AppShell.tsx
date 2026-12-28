@@ -6,6 +6,7 @@ import {
   Cloud,
   CloudOff,
   Download,
+  History,
   Loader2,
   Receipt,
   Search,
@@ -20,9 +21,10 @@ import { AuthScreen } from "@/modules/auth/AuthScreen";
 import { OnboardingStoreScreen } from "@/modules/auth/OnboardingStoreScreen";
 import { CatalogView } from "@/modules/catalog/CatalogView";
 import { CartView } from "@/modules/pos/CartView";
+import { SalesHistoryView } from "@/modules/sales/SalesHistoryView";
 import { SettingsView } from "@/modules/settings/SettingsView";
 
-type TabKey = "catalog" | "cart" | "settings";
+type TabKey = "catalog" | "cart" | "history" | "settings";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -30,7 +32,8 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export function AppShell() {
-  const { configured, loading, user, store, isOnline, syncing } = useStore();
+  const { configured, loading, user, store, sales, isOnline, syncing } =
+    useStore();
   const { itemCount, total } = useCart();
   const [activeTab, setActiveTab] = useState<TabKey>("catalog");
   const [installPrompt, setInstallPrompt] =
@@ -164,6 +167,26 @@ export function AppShell() {
 
           <button
             type="button"
+            onClick={() => setActiveTab("history")}
+            className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-sm font-extrabold transition ${
+              activeTab === "history"
+                ? "bg-teal-50 text-teal-900"
+                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
+            }`}
+          >
+            <span className="flex items-center gap-3">
+              <History className="h-5 w-5" />
+              Historial de cuentas
+            </span>
+            {sales.length > 0 && (
+              <span className="tabular-nums rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-bold text-zinc-700">
+                {sales.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab("settings")}
             className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-extrabold transition ${
               activeTab === "settings"
@@ -231,8 +254,12 @@ export function AppShell() {
       <main className="flex-1">
         {activeTab === "catalog" && <CatalogView />}
         {activeTab === "cart" && (
-          <CartView onGoToCatalog={() => setActiveTab("catalog")} />
+          <CartView
+            onGoToCatalog={() => setActiveTab("catalog")}
+            onGoToHistory={() => setActiveTab("history")}
+          />
         )}
+        {activeTab === "history" && <SalesHistoryView />}
         {activeTab === "settings" && (
           <SettingsView
             installPromptAvailable={Boolean(installPrompt)}
@@ -241,9 +268,9 @@ export function AppShell() {
         )}
       </main>
 
-      {/* Barra rápida de cuenta activa en celular (muy fácil de entender para cualquiera) */}
+      {/* Barra rápida de cuenta activa en celular */}
       {itemCount > 0 && activeTab === "catalog" && (
-        <div className="fixed bottom-[70px] left-3.5 right-[132px] z-30 md:hidden">
+        <div className="fixed right-[132px] bottom-[70px] left-3.5 z-30 md:hidden">
           <button
             type="button"
             onClick={() => setActiveTab("cart")}
@@ -265,16 +292,16 @@ export function AppShell() {
         </div>
       )}
 
-      {/* Navegación inferior grande y clara en móvil */}
+      {/* Navegación inferior de 4 pestañas claras en móvil */}
       <nav
         aria-label="Navegación principal"
         className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#E2DDD0] bg-white/98 backdrop-blur-md md:hidden"
       >
-        <div className="mx-auto grid max-w-md grid-cols-3 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div className="mx-auto grid max-w-md grid-cols-4 px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={() => setActiveTab("catalog")}
-            className={`flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-extrabold transition ${
+            className={`flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-extrabold transition ${
               activeTab === "catalog"
                 ? "bg-teal-50 text-teal-900"
                 : "text-zinc-600"
@@ -291,7 +318,7 @@ export function AppShell() {
           <button
             type="button"
             onClick={() => setActiveTab("cart")}
-            className={`relative flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-extrabold transition ${
+            className={`relative flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-extrabold transition ${
               activeTab === "cart"
                 ? "bg-teal-50 text-teal-900"
                 : "text-zinc-600"
@@ -314,8 +341,25 @@ export function AppShell() {
 
           <button
             type="button"
+            onClick={() => setActiveTab("history")}
+            className={`flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-extrabold transition ${
+              activeTab === "history"
+                ? "bg-teal-50 text-teal-900"
+                : "text-zinc-600"
+            }`}
+          >
+            <History
+              className={`h-5 w-5 ${
+                activeTab === "history" ? "stroke-[2.5]" : ""
+              }`}
+            />
+            Historial
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab("settings")}
-            className={`flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-extrabold transition ${
+            className={`flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-extrabold transition ${
               activeTab === "settings"
                 ? "bg-teal-50 text-teal-900"
                 : "text-zinc-600"

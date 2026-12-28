@@ -8,6 +8,8 @@ export type DisplayUnit =
   | "100g"
   | "pack";
 
+export type PaymentMethod = "cash" | "yape_plin" | "credit";
+
 export interface PriceTier {
   id: string;
   /** Ej: "7 unid.", "½ ciento (50)", "3 x", "Six-pack" */
@@ -89,4 +91,28 @@ export interface CartItem {
   originalSubtotal?: number;
   /** Subtotal final en soles (puede ser negativo si es un descuento/redondeo) */
   subtotal: number;
+}
+
+export interface SaleRecord {
+  id: string;
+  store_id: string;
+  customer_name: string | null;
+  payment_method: PaymentMethod;
+  items: CartItem[];
+  total: number;
+  amount_paid: number | null;
+  change_given: number | null;
+  notes: string | null;
+  created_at: string;
+  created_by: string | null;
+}
+
+export interface SaleCreateInput {
+  customer_name?: string | null;
+  payment_method: PaymentMethod;
+  items: CartItem[];
+  total: number;
+  amount_paid?: number | null;
+  change_given?: number | null;
+  notes?: string | null;
 }

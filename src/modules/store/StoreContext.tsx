@@ -24,15 +24,19 @@ import {
 } from "@/lib/pricing";
 import { detectCategoryForProduct } from "@/lib/categoryDetector";
 import type {
+  CartItem,
   Category,
+  PaymentMethod,
   PriceTier,
   Product,
   ProductInput,
+  SaleCreateInput,
+  SaleRecord,
   Store,
   StoreMember,
 } from "@/types/database";
 
-const CACHE_KEY = "bodega_la_esquina_cache_v3";
+const CACHE_KEY = "bodega_la_esquina_cache_v4";
 
 interface CachedSnapshot {
   userId: string;
@@ -40,6 +44,7 @@ interface CachedSnapshot {
   role: StoreMember["role"];
   categories: Category[];
   products: Product[];
+  sales: SaleRecord[];
   savedAt: string;
 }
 
@@ -53,6 +58,7 @@ interface StoreContextValue {
   role: StoreMember["role"] | null;
   categories: Category[];
   products: Product[];
+  sales: SaleRecord[];
   error: string | null;
   refreshData: () => Promise<void>;
   createStore: (name: string, withSamples: boolean) => Promise<void>;
@@ -62,6 +68,16 @@ interface StoreContextValue {
   createBulkProducts: (inputs: ProductInput[]) => Promise<number>;
   updateProduct: (id: string, input: ProductInput) => Promise<Product>;
   deleteProduct: (id: string) => Promise<void>;
+  recordSale: (input: SaleCreateInput) => Promise<SaleRecord>;
+  updateSaleDetails: (
+    id: string,
+    updates: {
+      customer_name?: string | null;
+      payment_method?: PaymentMethod;
+      notes?: string | null;
+    }
+  ) => Promise<SaleRecord>;
+  deleteSale: (id: string) => Promise<void>;
   autoClassifyExistingProducts: () => Promise<number>;
   createCategory: (name: string, icon?: string) => Promise<Category>;
   signOut: () => Promise<void>;
@@ -111,8 +127,35 @@ function normalizeProductRow(row: Record<string, unknown>): Product {
   };
 }
 
+function normalizeSaleRow(row: Record<string, unknown>): SaleRecord {
+  const rawItems = Array.isArray(row.items) ? (row.items as CartItem[]) : [];
+  return {
+    id: String(row.id),
+    store_id: String(row.store_id),
+    customer_name: row.customer_name ? String(row.customer_name) : null,
+    payment_method: (row.payment_method as PaymentMethod) || "cash",
+    items: rawItems,
+    total: Number(row.total ?? 0),
+    amount_paid:
+      row.amount_paid !== null && row.amount_paid !== undefined
+        ? Number(row.amount_paid)
+        : null,
+    change_given:
+      row.change_given !== null && row.change_given !== undefined
+        ? Number(row.change_given)
+        : null,
+    notes: row.notes ? String(row.notes) : null,
+    created_at: String(row.created_at ?? new Date().toISOString()),
+    created_by: row.created_by ? String(row.created_by) : null,
+  };
+}
+
 function sortProductsEs(list: Product[]): Product[] {
   return [...list].sort((a, b) => a.name.localeCompare(b.name, "es"));
+}
+
+function sortSalesDesc(list: SaleRecord[]): SaleRecord[] {
+  return [...list].sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
 function saveCache(snapshot: CachedSnapshot) {
@@ -151,6 +194,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [role, setRole] = useState<StoreMember["role"] | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [sales, setSales] = useState<SaleRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -174,9 +218,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       role,
       categories,
       products,
+      sales: sales.slice(0, 150),
       savedAt: new Date().toISOString(),
     });
-  }, [user, store, role, categories, products]);
+  }, [user, store, role, categories, products, sales]);
 
   const loadStoreForUser = useCallback(
     async (currentUser: User | null) => {
@@ -190,6 +235,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setRole(null);
         setCategories([]);
         setProducts([]);
+        setSales([]);
         setError(null);
         setLoading(false);
         return;
@@ -201,6 +247,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setRole((prev) => prev ?? cached.role);
         setCategories((prev) => (prev.length > 0 ? prev : cached.categories));
         setProducts((prev) => (prev.length > 0 ? prev : cached.products));
+        setSales((prev) => (prev.length > 0 ? prev : cached.sales ?? []));
         setLoading(false);
       }
 
@@ -227,6 +274,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           setRole(null);
           setCategories([]);
           setProducts([]);
+          setSales([]);
           setLoading(false);
           setSyncing(false);
           return;
@@ -238,7 +286,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const activeStore = rawStore as Store;
         const activeRole = membership.role as StoreMember["role"];
 
-        const [catRes, prodRes] = await Promise.all([
+        const [catRes, prodRes, salesRes] = await Promise.all([
           supabase
             .from("categories")
             .select("*")
@@ -251,10 +299,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             .eq("store_id", activeStore.id)
             .eq("is_active", true)
             .order("name", { ascending: true }),
+          supabase
+            .from("sales")
+            .select("*")
+            .eq("store_id", activeStore.id)
+            .order("created_at", { ascending: false })
+            .limit(200),
         ]);
 
         if (catRes.error) throw catRes.error;
         if (prodRes.error) throw prodRes.error;
+        if (salesRes.error) throw salesRes.error;
 
         const loadedCategories = (catRes.data ?? []) as Category[];
         const loadedProducts = sortProductsEs(
@@ -262,15 +317,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             normalizeProductRow(row as Record<string, unknown>)
           )
         );
+        const loadedSales = sortSalesDesc(
+          (salesRes.data ?? []).map((row) =>
+            normalizeSaleRow(row as Record<string, unknown>)
+          )
+        );
 
         setStore(activeStore);
         setRole(activeRole);
         setCategories(loadedCategories);
         setProducts(loadedProducts);
+        setSales(loadedSales);
       } catch (err) {
         if (cached && cached.userId === currentUser.id) {
           setError(
-            "Modo sin internet: mostrando los precios guardados en tu celular."
+            "Modo sin internet: mostrando los precios y cuentas guardados en tu celular."
           );
         } else {
           setError(humanizeSupabaseError(err));
@@ -308,6 +369,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           setRole(cached.role);
           setCategories(cached.categories);
           setProducts(cached.products);
+          setSales(cached.sales ?? []);
         }
         setLoading(false);
       });
@@ -394,6 +456,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           } else if (payload.eventType === "DELETE" && payload.old) {
             const oldId = (payload.old as { id?: string }).id;
             setCategories((prev) => prev.filter((c) => c.id !== oldId));
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "sales",
+          filter: `store_id=eq.${store.id}`,
+        },
+        (payload) => {
+          if (payload.eventType === "DELETE") {
+            const oldId = (payload.old as { id?: string })?.id;
+            if (oldId) {
+              setSales((prev) => prev.filter((s) => s.id !== oldId));
+            }
+            return;
+          }
+          if (payload.new && typeof payload.new === "object") {
+            const incoming = normalizeSaleRow(
+              payload.new as Record<string, unknown>
+            );
+            setSales((prev) => {
+              const exists = prev.some((s) => s.id === incoming.id);
+              const next = exists
+                ? prev.map((s) => (s.id === incoming.id ? incoming : s))
+                : [incoming, ...prev];
+              return sortSalesDesc(next).slice(0, 200);
+            });
           }
         }
       )
@@ -644,6 +736,115 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [store]
   );
 
+  const recordSale = useCallback(
+    async (input: SaleCreateInput): Promise<SaleRecord> => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      if (input.items.length === 0) {
+        throw new Error("La cuenta no tiene productos.");
+      }
+
+      const created = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: saleErr } = await supabase
+          .from("sales")
+          .insert({
+            store_id: store.id,
+            customer_name: input.customer_name?.trim() || null,
+            payment_method: input.payment_method,
+            items: input.items,
+            total: roundMoney(input.total),
+            amount_paid:
+              input.amount_paid !== null && input.amount_paid !== undefined
+                ? roundMoney(input.amount_paid)
+                : null,
+            change_given:
+              input.change_given !== null && input.change_given !== undefined
+                ? roundMoney(input.change_given)
+                : null,
+            notes: input.notes?.trim() || null,
+            created_by: user?.id ?? null,
+          })
+          .select("*")
+          .single();
+
+        if (saleErr) throw new Error(saleErr.message);
+        if (!data) throw new Error("No se pudo registrar la cuenta.");
+        return normalizeSaleRow(data as Record<string, unknown>);
+      });
+
+      setSales((prev) => {
+        const exists = prev.some((s) => s.id === created.id);
+        const next = exists
+          ? prev.map((s) => (s.id === created.id ? created : s))
+          : [created, ...prev];
+        return sortSalesDesc(next).slice(0, 200);
+      });
+
+      return created;
+    },
+    [store, user?.id]
+  );
+
+  const updateSaleDetails = useCallback(
+    async (
+      id: string,
+      updates: {
+        customer_name?: string | null;
+        payment_method?: PaymentMethod;
+        notes?: string | null;
+      }
+    ): Promise<SaleRecord> => {
+      if (!store) throw new Error("No hay una bodega activa.");
+
+      const payload: Record<string, unknown> = {};
+      if (updates.customer_name !== undefined) {
+        payload.customer_name = updates.customer_name?.trim() || null;
+      }
+      if (updates.payment_method !== undefined) {
+        payload.payment_method = updates.payment_method;
+      }
+      if (updates.notes !== undefined) {
+        payload.notes = updates.notes?.trim() || null;
+      }
+
+      const updated = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: updErr } = await supabase
+          .from("sales")
+          .update(payload)
+          .eq("id", id)
+          .eq("store_id", store.id)
+          .select("*")
+          .single();
+
+        if (updErr) throw new Error(updErr.message);
+        if (!data) throw new Error("No se pudo actualizar la cuenta.");
+        return normalizeSaleRow(data as Record<string, unknown>);
+      });
+
+      setSales((prev) => prev.map((s) => (s.id === id ? updated : s)));
+      return updated;
+    },
+    [store]
+  );
+
+  const deleteSale = useCallback(
+    async (id: string) => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { error: delErr } = await supabase
+          .from("sales")
+          .delete()
+          .eq("id", id)
+          .eq("store_id", store.id);
+        if (delErr) throw new Error(delErr.message);
+      });
+      setSales((prev) => prev.filter((s) => s.id !== id));
+    },
+    [store]
+  );
+
   const autoClassifyExistingProducts = useCallback(async (): Promise<number> => {
     if (!store || categories.length === 0) return 0;
 
@@ -735,6 +936,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setRole(null);
     setCategories([]);
     setProducts([]);
+    setSales([]);
   }, [configured]);
 
   const value = useMemo<StoreContextValue>(
@@ -748,6 +950,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       role,
       categories,
       products,
+      sales,
       error,
       refreshData,
       createStore,
@@ -757,6 +960,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       createBulkProducts,
       updateProduct,
       deleteProduct,
+      recordSale,
+      updateSaleDetails,
+      deleteSale,
       autoClassifyExistingProducts,
       createCategory,
       signOut,
@@ -771,6 +977,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       role,
       categories,
       products,
+      sales,
       error,
       refreshData,
       createStore,
@@ -780,6 +987,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       createBulkProducts,
       updateProduct,
       deleteProduct,
+      recordSale,
+      updateSaleDetails,
+      deleteSale,
       autoClassifyExistingProducts,
       createCategory,
       signOut,
