@@ -26,6 +26,8 @@ import { detectCategoryForProduct } from "@/lib/categoryDetector";
 import type {
   CartItem,
   Category,
+  Debtor,
+  DebtorEntry,
   PaymentMethod,
   PriceTier,
   Product,
@@ -36,7 +38,7 @@ import type {
   StoreMember,
 } from "@/types/database";
 
-const CACHE_KEY = "bodega_la_esquina_cache_v4";
+const CACHE_KEY = "bodega_la_esquina_cache_v5";
 
 interface CachedSnapshot {
   userId: string;
@@ -45,6 +47,8 @@ interface CachedSnapshot {
   categories: Category[];
   products: Product[];
   sales: SaleRecord[];
+  debtors: Debtor[];
+  debtorEntries: DebtorEntry[];
   savedAt: string;
 }
 
@@ -59,6 +63,8 @@ interface StoreContextValue {
   categories: Category[];
   products: Product[];
   sales: SaleRecord[];
+  debtors: Debtor[];
+  debtorEntries: DebtorEntry[];
   error: string | null;
   refreshData: () => Promise<void>;
   createStore: (name: string, withSamples: boolean) => Promise<void>;
@@ -68,7 +74,9 @@ interface StoreContextValue {
   createBulkProducts: (inputs: ProductInput[]) => Promise<number>;
   updateProduct: (id: string, input: ProductInput) => Promise<Product>;
   deleteProduct: (id: string) => Promise<void>;
-  recordSale: (input: SaleCreateInput) => Promise<SaleRecord>;
+  recordSale: (
+    input: SaleCreateInput
+  ) => Promise<{ sale: SaleRecord; debtorId: string | null }>;
   updateSaleDetails: (
     id: string,
     updates: {
@@ -78,6 +86,32 @@ interface StoreContextValue {
     }
   ) => Promise<SaleRecord>;
   deleteSale: (id: string) => Promise<void>;
+  createDebtor: (
+    name: string,
+    phone?: string,
+    notes?: string
+  ) => Promise<Debtor>;
+  updateDebtorInfo: (
+    id: string,
+    updates: { name: string; phone?: string | null; notes?: string | null }
+  ) => Promise<Debtor>;
+  addDebtorItem: (
+    debtorId: string,
+    description: string,
+    amount: number
+  ) => Promise<DebtorEntry>;
+  addDebtorPayment: (
+    debtorId: string,
+    amount: number,
+    note?: string
+  ) => Promise<DebtorEntry>;
+  settleDebtorAccount: (
+    debtorId: string,
+    remainingBalance: number
+  ) => Promise<void>;
+  reopenDebtorAccount: (debtorId: string) => Promise<void>;
+  deleteDebtorEntry: (entryId: string) => Promise<void>;
+  deleteDebtor: (debtorId: string) => Promise<void>;
   autoClassifyExistingProducts: () => Promise<number>;
   createCategory: (name: string, icon?: string) => Promise<Category>;
   signOut: () => Promise<void>;
@@ -150,12 +184,44 @@ function normalizeSaleRow(row: Record<string, unknown>): SaleRecord {
   };
 }
 
+function normalizeDebtorRow(row: Record<string, unknown>): Debtor {
+  return {
+    id: String(row.id),
+    store_id: String(row.store_id),
+    name: String(row.name ?? ""),
+    phone: row.phone ? String(row.phone) : null,
+    notes: row.notes ? String(row.notes) : null,
+    is_settled: Boolean(row.is_settled),
+    started_at: String(row.started_at ?? new Date().toISOString()),
+    settled_at: row.settled_at ? String(row.settled_at) : null,
+    updated_at: String(row.updated_at ?? new Date().toISOString()),
+  };
+}
+
+function normalizeDebtorEntryRow(row: Record<string, unknown>): DebtorEntry {
+  return {
+    id: String(row.id),
+    store_id: String(row.store_id),
+    debtor_id: String(row.debtor_id),
+    sale_id: row.sale_id ? String(row.sale_id) : null,
+    entry_type: row.entry_type === "payment" ? "payment" : "item",
+    description: String(row.description ?? ""),
+    amount: Number(row.amount ?? 0),
+    acquired_at: String(row.acquired_at ?? new Date().toISOString()),
+    created_by: row.created_by ? String(row.created_by) : null,
+  };
+}
+
 function sortProductsEs(list: Product[]): Product[] {
   return [...list].sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
 
 function sortSalesDesc(list: SaleRecord[]): SaleRecord[] {
   return [...list].sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+function sortEntriesAsc(list: DebtorEntry[]): DebtorEntry[] {
+  return [...list].sort((a, b) => a.acquired_at.localeCompare(b.acquired_at));
 }
 
 function saveCache(snapshot: CachedSnapshot) {
@@ -195,6 +261,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [sales, setSales] = useState<SaleRecord[]>([]);
+  const [debtors, setDebtors] = useState<Debtor[]>([]);
+  const [debtorEntries, setDebtorEntries] = useState<DebtorEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -219,9 +287,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       categories,
       products,
       sales: sales.slice(0, 150),
+      debtors,
+      debtorEntries,
       savedAt: new Date().toISOString(),
     });
-  }, [user, store, role, categories, products, sales]);
+  }, [
+    user,
+    store,
+    role,
+    categories,
+    products,
+    sales,
+    debtors,
+    debtorEntries,
+  ]);
 
   const loadStoreForUser = useCallback(
     async (currentUser: User | null) => {
@@ -236,6 +315,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setCategories([]);
         setProducts([]);
         setSales([]);
+        setDebtors([]);
+        setDebtorEntries([]);
         setError(null);
         setLoading(false);
         return;
@@ -248,6 +329,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setCategories((prev) => (prev.length > 0 ? prev : cached.categories));
         setProducts((prev) => (prev.length > 0 ? prev : cached.products));
         setSales((prev) => (prev.length > 0 ? prev : cached.sales ?? []));
+        setDebtors((prev) => (prev.length > 0 ? prev : cached.debtors ?? []));
+        setDebtorEntries((prev) =>
+          prev.length > 0 ? prev : cached.debtorEntries ?? []
+        );
         setLoading(false);
       }
 
@@ -275,6 +360,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           setCategories([]);
           setProducts([]);
           setSales([]);
+          setDebtors([]);
+          setDebtorEntries([]);
           setLoading(false);
           setSyncing(false);
           return;
@@ -286,52 +373,77 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const activeStore = rawStore as Store;
         const activeRole = membership.role as StoreMember["role"];
 
-        const [catRes, prodRes, salesRes] = await Promise.all([
-          supabase
-            .from("categories")
-            .select("*")
-            .eq("store_id", activeStore.id)
-            .order("sort_order", { ascending: true })
-            .order("name", { ascending: true }),
-          supabase
-            .from("products")
-            .select("*")
-            .eq("store_id", activeStore.id)
-            .eq("is_active", true)
-            .order("name", { ascending: true }),
-          supabase
-            .from("sales")
-            .select("*")
-            .eq("store_id", activeStore.id)
-            .order("created_at", { ascending: false })
-            .limit(200),
-        ]);
+        const [catRes, prodRes, salesRes, debtorsRes, entriesRes] =
+          await Promise.all([
+            supabase
+              .from("categories")
+              .select("*")
+              .eq("store_id", activeStore.id)
+              .order("sort_order", { ascending: true })
+              .order("name", { ascending: true }),
+            supabase
+              .from("products")
+              .select("*")
+              .eq("store_id", activeStore.id)
+              .eq("is_active", true)
+              .order("name", { ascending: true }),
+            supabase
+              .from("sales")
+              .select("*")
+              .eq("store_id", activeStore.id)
+              .order("created_at", { ascending: false })
+              .limit(200),
+            supabase
+              .from("debtors")
+              .select("*")
+              .eq("store_id", activeStore.id)
+              .order("updated_at", { ascending: false }),
+            supabase
+              .from("debtor_entries")
+              .select("*")
+              .eq("store_id", activeStore.id)
+              .order("acquired_at", { ascending: true }),
+          ]);
 
         if (catRes.error) throw catRes.error;
         if (prodRes.error) throw prodRes.error;
         if (salesRes.error) throw salesRes.error;
-
-        const loadedCategories = (catRes.data ?? []) as Category[];
-        const loadedProducts = sortProductsEs(
-          (prodRes.data ?? []).map((row) =>
-            normalizeProductRow(row as Record<string, unknown>)
-          )
-        );
-        const loadedSales = sortSalesDesc(
-          (salesRes.data ?? []).map((row) =>
-            normalizeSaleRow(row as Record<string, unknown>)
-          )
-        );
+        if (debtorsRes.error) throw debtorsRes.error;
+        if (entriesRes.error) throw entriesRes.error;
 
         setStore(activeStore);
         setRole(activeRole);
-        setCategories(loadedCategories);
-        setProducts(loadedProducts);
-        setSales(loadedSales);
+        setCategories((catRes.data ?? []) as Category[]);
+        setProducts(
+          sortProductsEs(
+            (prodRes.data ?? []).map((row) =>
+              normalizeProductRow(row as Record<string, unknown>)
+            )
+          )
+        );
+        setSales(
+          sortSalesDesc(
+            (salesRes.data ?? []).map((row) =>
+              normalizeSaleRow(row as Record<string, unknown>)
+            )
+          )
+        );
+        setDebtors(
+          (debtorsRes.data ?? []).map((row) =>
+            normalizeDebtorRow(row as Record<string, unknown>)
+          )
+        );
+        setDebtorEntries(
+          sortEntriesAsc(
+            (entriesRes.data ?? []).map((row) =>
+              normalizeDebtorEntryRow(row as Record<string, unknown>)
+            )
+          )
+        );
       } catch (err) {
         if (cached && cached.userId === currentUser.id) {
           setError(
-            "Modo sin internet: mostrando los precios y cuentas guardados en tu celular."
+            "Modo sin internet: mostrando precios, cuentas y fiados guardados en tu celular."
           );
         } else {
           setError(humanizeSupabaseError(err));
@@ -370,6 +482,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           setCategories(cached.categories);
           setProducts(cached.products);
           setSales(cached.sales ?? []);
+          setDebtors(cached.debtors ?? []);
+          setDebtorEntries(cached.debtorEntries ?? []);
         }
         setLoading(false);
       });
@@ -411,12 +525,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         (payload) => {
           if (payload.eventType === "DELETE") {
             const oldId = (payload.old as { id?: string })?.id;
-            if (oldId) {
-              setProducts((prev) => prev.filter((p) => p.id !== oldId));
-            }
+            if (oldId) setProducts((prev) => prev.filter((p) => p.id !== oldId));
             return;
           }
-
           if (payload.new && typeof payload.new === "object") {
             const incoming = normalizeProductRow(
               payload.new as Record<string, unknown>
@@ -470,9 +581,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         (payload) => {
           if (payload.eventType === "DELETE") {
             const oldId = (payload.old as { id?: string })?.id;
-            if (oldId) {
-              setSales((prev) => prev.filter((s) => s.id !== oldId));
-            }
+            if (oldId) setSales((prev) => prev.filter((s) => s.id !== oldId));
             return;
           }
           if (payload.new && typeof payload.new === "object") {
@@ -485,6 +594,63 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 ? prev.map((s) => (s.id === incoming.id ? incoming : s))
                 : [incoming, ...prev];
               return sortSalesDesc(next).slice(0, 200);
+            });
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "debtors",
+          filter: `store_id=eq.${store.id}`,
+        },
+        (payload) => {
+          if (payload.eventType === "DELETE") {
+            const oldId = (payload.old as { id?: string })?.id;
+            if (oldId) setDebtors((prev) => prev.filter((d) => d.id !== oldId));
+            return;
+          }
+          if (payload.new && typeof payload.new === "object") {
+            const incoming = normalizeDebtorRow(
+              payload.new as Record<string, unknown>
+            );
+            setDebtors((prev) => {
+              const exists = prev.some((d) => d.id === incoming.id);
+              return exists
+                ? prev.map((d) => (d.id === incoming.id ? incoming : d))
+                : [incoming, ...prev];
+            });
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "debtor_entries",
+          filter: `store_id=eq.${store.id}`,
+        },
+        (payload) => {
+          if (payload.eventType === "DELETE") {
+            const oldId = (payload.old as { id?: string })?.id;
+            if (oldId) {
+              setDebtorEntries((prev) => prev.filter((e) => e.id !== oldId));
+            }
+            return;
+          }
+          if (payload.new && typeof payload.new === "object") {
+            const incoming = normalizeDebtorEntryRow(
+              payload.new as Record<string, unknown>
+            );
+            setDebtorEntries((prev) => {
+              const exists = prev.some((e) => e.id === incoming.id);
+              const next = exists
+                ? prev.map((e) => (e.id === incoming.id ? incoming : e))
+                : [...prev, incoming];
+              return sortEntriesAsc(next);
             });
           }
         }
@@ -736,20 +902,114 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [store]
   );
 
+  const createDebtor = useCallback(
+    async (name: string, phone?: string, notes?: string): Promise<Debtor> => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      const cleanName = name.trim();
+      if (!cleanName) throw new Error("Escribe el nombre de la persona.");
+
+      // Si ya existe una hoja activa con el mismo nombre, reutilizarla en vez de duplicar a la persona
+      const normTarget = normalizeSearch(cleanName);
+      const existingActive = debtors.find(
+        (d) => !d.is_settled && normalizeSearch(d.name) === normTarget
+      );
+      if (existingActive) return existingActive;
+
+      const created = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: err } = await supabase
+          .from("debtors")
+          .insert({
+            store_id: store.id,
+            name: cleanName,
+            phone: phone?.trim() || null,
+            notes: notes?.trim() || null,
+          })
+          .select("*")
+          .single();
+        if (err) throw new Error(err.message);
+        return normalizeDebtorRow(data as Record<string, unknown>);
+      });
+
+      setDebtors((prev) =>
+        prev.some((d) => d.id === created.id) ? prev : [created, ...prev]
+      );
+      return created;
+    },
+    [store, debtors]
+  );
+
+  const updateDebtorInfo = useCallback(
+    async (
+      id: string,
+      updates: { name: string; phone?: string | null; notes?: string | null }
+    ): Promise<Debtor> => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      const cleanName = updates.name.trim();
+      if (!cleanName) throw new Error("El nombre no puede estar vacío.");
+
+      const updated = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: err } = await supabase
+          .from("debtors")
+          .update({
+            name: cleanName,
+            phone: updates.phone?.trim() || null,
+            notes: updates.notes?.trim() || null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", id)
+          .eq("store_id", store.id)
+          .select("*")
+          .single();
+        if (err) throw new Error(err.message);
+        return normalizeDebtorRow(data as Record<string, unknown>);
+      });
+
+      setDebtors((prev) => prev.map((d) => (d.id === id ? updated : d)));
+      return updated;
+    },
+    [store]
+  );
+
   const recordSale = useCallback(
-    async (input: SaleCreateInput): Promise<SaleRecord> => {
+    async (
+      input: SaleCreateInput
+    ): Promise<{ sale: SaleRecord; debtorId: string | null }> => {
       if (!store) throw new Error("No hay una bodega activa.");
       if (input.items.length === 0) {
         throw new Error("La cuenta no tiene productos.");
       }
 
-      const created = await withNetworkRetry(async () => {
+      let targetDebtor: Debtor | null = null;
+
+      if (input.payment_method === "credit") {
+        if (input.debtor_id) {
+          targetDebtor =
+            debtors.find((d) => d.id === input.debtor_id) ?? null;
+        }
+        const cleanCustomer = input.customer_name?.trim() || targetDebtor?.name || "";
+        if (!cleanCustomer) {
+          throw new Error(
+            "Para guardar en Fiado debes escribir o elegir el nombre de la persona."
+          );
+        }
+        if (!targetDebtor) {
+          targetDebtor = await createDebtor(cleanCustomer);
+        } else if (targetDebtor.is_settled) {
+          // Si estaba liquidada, reabrir una nueva hoja limpia para esa persona
+          targetDebtor = await createDebtor(cleanCustomer);
+        }
+      }
+
+      const createdSale = await withNetworkRetry(async () => {
         const supabase = createClient();
         const { data, error: saleErr } = await supabase
           .from("sales")
           .insert({
             store_id: store.id,
-            customer_name: input.customer_name?.trim() || null,
+            customer_name:
+              targetDebtor?.name || input.customer_name?.trim() || null,
             payment_method: input.payment_method,
             items: input.items,
             total: roundMoney(input.total),
@@ -773,16 +1033,310 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
 
       setSales((prev) => {
-        const exists = prev.some((s) => s.id === created.id);
+        const exists = prev.some((s) => s.id === createdSale.id);
         const next = exists
-          ? prev.map((s) => (s.id === created.id ? created : s))
-          : [created, ...prev];
+          ? prev.map((s) => (s.id === createdSale.id ? createdSale : s))
+          : [createdSale, ...prev];
         return sortSalesDesc(next).slice(0, 200);
       });
 
+      // Si es FIADO, agregar cada producto de la compra directamente a la lista corrida de esa persona
+      if (targetDebtor) {
+        const nowMs = Date.now();
+        const entryRows: Record<string, unknown>[] = [];
+
+        input.items.forEach((item, idx) => {
+          const entryTime = new Date(nowMs + idx * 10).toISOString();
+          if (item.subtotal < 0) {
+            entryRows.push({
+              store_id: store.id,
+              debtor_id: targetDebtor.id,
+              sale_id: createdSale.id,
+              entry_type: "payment",
+              description: item.name || "Descuento / Redondeo",
+              amount: roundMoney(Math.abs(item.subtotal)),
+              acquired_at: entryTime,
+              created_by: user?.id ?? null,
+            });
+          } else {
+            const detail =
+              item.saleType === "weight"
+                ? ` · ${item.detailLabel}`
+                : item.quantity > 1
+                  ? ` × ${item.quantity}`
+                  : "";
+            entryRows.push({
+              store_id: store.id,
+              debtor_id: targetDebtor.id,
+              sale_id: createdSale.id,
+              entry_type: "item",
+              description: `${item.name}${detail}`,
+              amount: roundMoney(item.subtotal),
+              acquired_at: entryTime,
+              created_by: user?.id ?? null,
+            });
+          }
+        });
+
+        // Si el cliente dejó una parte pagada al momento (ej. cuenta S/ 18, dejó S/ 10 a cuenta)
+        if (
+          input.amount_paid &&
+          input.amount_paid > 0 &&
+          input.amount_paid < input.total
+        ) {
+          entryRows.push({
+            store_id: store.id,
+            debtor_id: targetDebtor.id,
+            sale_id: createdSale.id,
+            entry_type: "payment",
+            description: "Dejó a cuenta al comprar",
+            amount: roundMoney(input.amount_paid),
+            acquired_at: new Date(nowMs + 500).toISOString(),
+            created_by: user?.id ?? null,
+          });
+        }
+
+        const insertedEntries = await withNetworkRetry(async () => {
+          const supabase = createClient();
+          const { data, error: entryErr } = await supabase
+            .from("debtor_entries")
+            .insert(entryRows)
+            .select("*");
+          if (entryErr) throw new Error(entryErr.message);
+
+          await supabase
+            .from("debtors")
+            .update({ updated_at: new Date().toISOString() })
+            .eq("id", targetDebtor.id)
+            .eq("store_id", store.id);
+
+          return (data ?? []).map((r) =>
+            normalizeDebtorEntryRow(r as Record<string, unknown>)
+          );
+        });
+
+        setDebtorEntries((prev) => {
+          const byId = new Map(prev.map((e) => [e.id, e]));
+          for (const e of insertedEntries) byId.set(e.id, e);
+          return sortEntriesAsc(Array.from(byId.values()));
+        });
+      }
+
+      return { sale: createdSale, debtorId: targetDebtor?.id ?? null };
+    },
+    [store, user?.id, debtors, createDebtor]
+  );
+
+  const addDebtorItem = useCallback(
+    async (
+      debtorId: string,
+      description: string,
+      amount: number
+    ): Promise<DebtorEntry> => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      const cleanDesc = description.trim();
+      if (!cleanDesc) throw new Error("Escribe el nombre del producto.");
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new Error("Escribe un precio válido.");
+      }
+
+      const created = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: err } = await supabase
+          .from("debtor_entries")
+          .insert({
+            store_id: store.id,
+            debtor_id: debtorId,
+            entry_type: "item",
+            description: cleanDesc,
+            amount: roundMoney(amount),
+            created_by: user?.id ?? null,
+          })
+          .select("*")
+          .single();
+        if (err) throw new Error(err.message);
+
+        await supabase
+          .from("debtors")
+          .update({ updated_at: new Date().toISOString(), is_settled: false })
+          .eq("id", debtorId)
+          .eq("store_id", store.id);
+
+        return normalizeDebtorEntryRow(data as Record<string, unknown>);
+      });
+
+      setDebtorEntries((prev) =>
+        prev.some((e) => e.id === created.id)
+          ? prev
+          : sortEntriesAsc([...prev, created])
+      );
       return created;
     },
     [store, user?.id]
+  );
+
+  const addDebtorPayment = useCallback(
+    async (
+      debtorId: string,
+      amount: number,
+      note?: string
+    ): Promise<DebtorEntry> => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new Error("Escribe un monto de abono válido.");
+      }
+
+      const created = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: err } = await supabase
+          .from("debtor_entries")
+          .insert({
+            store_id: store.id,
+            debtor_id: debtorId,
+            entry_type: "payment",
+            description: note?.trim() || "Abono a cuenta",
+            amount: roundMoney(amount),
+            created_by: user?.id ?? null,
+          })
+          .select("*")
+          .single();
+        if (err) throw new Error(err.message);
+
+        await supabase
+          .from("debtors")
+          .update({ updated_at: new Date().toISOString() })
+          .eq("id", debtorId)
+          .eq("store_id", store.id);
+
+        return normalizeDebtorEntryRow(data as Record<string, unknown>);
+      });
+
+      setDebtorEntries((prev) =>
+        prev.some((e) => e.id === created.id)
+          ? prev
+          : sortEntriesAsc([...prev, created])
+      );
+      return created;
+    },
+    [store, user?.id]
+  );
+
+  const settleDebtorAccount = useCallback(
+    async (debtorId: string, remainingBalance: number) => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      const cleanRem = roundMoney(remainingBalance);
+
+      await withNetworkRetry(async () => {
+        const supabase = createClient();
+        if (cleanRem > 0) {
+          const { data, error: payErr } = await supabase
+            .from("debtor_entries")
+            .insert({
+              store_id: store.id,
+              debtor_id: debtorId,
+              entry_type: "payment",
+              description: "Canceló toda la cuenta",
+              amount: cleanRem,
+              created_by: user?.id ?? null,
+            })
+            .select("*")
+            .single();
+          if (payErr) throw new Error(payErr.message);
+          if (data) {
+            const entry = normalizeDebtorEntryRow(
+              data as Record<string, unknown>
+            );
+            setDebtorEntries((prev) =>
+              prev.some((e) => e.id === entry.id)
+                ? prev
+                : sortEntriesAsc([...prev, entry])
+            );
+          }
+        }
+
+        const nowIso = new Date().toISOString();
+        const { error: updErr } = await supabase
+          .from("debtors")
+          .update({
+            is_settled: true,
+            settled_at: nowIso,
+            updated_at: nowIso,
+          })
+          .eq("id", debtorId)
+          .eq("store_id", store.id);
+        if (updErr) throw new Error(updErr.message);
+      });
+
+      const nowIso = new Date().toISOString();
+      setDebtors((prev) =>
+        prev.map((d) =>
+          d.id === debtorId
+            ? { ...d, is_settled: true, settled_at: nowIso, updated_at: nowIso }
+            : d
+        )
+      );
+    },
+    [store, user?.id]
+  );
+
+  const reopenDebtorAccount = useCallback(
+    async (debtorId: string) => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { error: err } = await supabase
+          .from("debtors")
+          .update({
+            is_settled: false,
+            settled_at: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", debtorId)
+          .eq("store_id", store.id);
+        if (err) throw new Error(err.message);
+      });
+      setDebtors((prev) =>
+        prev.map((d) =>
+          d.id === debtorId ? { ...d, is_settled: false, settled_at: null } : d
+        )
+      );
+    },
+    [store]
+  );
+
+  const deleteDebtorEntry = useCallback(
+    async (entryId: string) => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { error: err } = await supabase
+          .from("debtor_entries")
+          .delete()
+          .eq("id", entryId)
+          .eq("store_id", store.id);
+        if (err) throw new Error(err.message);
+      });
+      setDebtorEntries((prev) => prev.filter((e) => e.id !== entryId));
+    },
+    [store]
+  );
+
+  const deleteDebtor = useCallback(
+    async (debtorId: string) => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { error: err } = await supabase
+          .from("debtors")
+          .delete()
+          .eq("id", debtorId)
+          .eq("store_id", store.id);
+        if (err) throw new Error(err.message);
+      });
+      setDebtors((prev) => prev.filter((d) => d.id !== debtorId));
+      setDebtorEntries((prev) => prev.filter((e) => e.debtor_id !== debtorId));
+    },
+    [store]
   );
 
   const updateSaleDetails = useCallback(
@@ -937,6 +1491,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setCategories([]);
     setProducts([]);
     setSales([]);
+    setDebtors([]);
+    setDebtorEntries([]);
   }, [configured]);
 
   const value = useMemo<StoreContextValue>(
@@ -951,6 +1507,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       categories,
       products,
       sales,
+      debtors,
+      debtorEntries,
       error,
       refreshData,
       createStore,
@@ -963,6 +1521,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       recordSale,
       updateSaleDetails,
       deleteSale,
+      createDebtor,
+      updateDebtorInfo,
+      addDebtorItem,
+      addDebtorPayment,
+      settleDebtorAccount,
+      reopenDebtorAccount,
+      deleteDebtorEntry,
+      deleteDebtor,
       autoClassifyExistingProducts,
       createCategory,
       signOut,
@@ -978,6 +1544,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       categories,
       products,
       sales,
+      debtors,
+      debtorEntries,
       error,
       refreshData,
       createStore,
@@ -990,6 +1558,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       recordSale,
       updateSaleDetails,
       deleteSale,
+      createDebtor,
+      updateDebtorInfo,
+      addDebtorItem,
+      addDebtorPayment,
+      settleDebtorAccount,
+      reopenDebtorAccount,
+      deleteDebtorEntry,
+      deleteDebtor,
       autoClassifyExistingProducts,
       createCategory,
       signOut,

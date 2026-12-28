@@ -12,9 +12,7 @@ export type PaymentMethod = "cash" | "yape_plin" | "credit";
 
 export interface PriceTier {
   id: string;
-  /** Ej: "7 unid.", "½ ciento (50)", "3 x", "Six-pack" */
   label: string;
-  /** Precio total de esa oferta o presentación en soles (ej: 1.00, 5.00) */
   price: number;
 }
 
@@ -73,23 +71,16 @@ export interface ProductInput {
 }
 
 export interface CartItem {
-  /** Identificador único dentro de la cuenta */
   lineId: string;
   productId: string;
   name: string;
   brandOrNote: string | null;
   saleType: SaleType | "tier" | "custom";
-  /** Cantidad de unidades o paquetes */
   quantity: number;
-  /** Precio unitario original o precio por kilo */
   unitPrice: number;
-  /** Gramos totales si saleType === 'weight' */
   grams?: number;
-  /** Etiqueta legible */
   detailLabel: string;
-  /** Subtotal calculado normal (antes de rebaja puntual, si la hubo) */
   originalSubtotal?: number;
-  /** Subtotal final en soles (puede ser negativo si es un descuento/redondeo) */
   subtotal: number;
 }
 
@@ -109,10 +100,36 @@ export interface SaleRecord {
 
 export interface SaleCreateInput {
   customer_name?: string | null;
+  /** Si payment_method === 'credit', se puede pasar debtor_id existente o crear/buscar por customer_name */
+  debtor_id?: string | null;
   payment_method: PaymentMethod;
   items: CartItem[];
   total: number;
   amount_paid?: number | null;
   change_given?: number | null;
   notes?: string | null;
+}
+
+export interface Debtor {
+  id: string;
+  store_id: string;
+  name: string;
+  phone: string | null;
+  notes: string | null;
+  is_settled: boolean;
+  started_at: string;
+  settled_at: string | null;
+  updated_at: string;
+}
+
+export interface DebtorEntry {
+  id: string;
+  store_id: string;
+  debtor_id: string;
+  sale_id: string | null;
+  entry_type: "item" | "payment";
+  description: string;
+  amount: number;
+  acquired_at: string;
+  created_by: string | null;
 }

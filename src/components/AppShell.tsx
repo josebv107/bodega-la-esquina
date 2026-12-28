@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
+  BookUser,
   Cloud,
   CloudOff,
   Download,
@@ -21,10 +22,11 @@ import { AuthScreen } from "@/modules/auth/AuthScreen";
 import { OnboardingStoreScreen } from "@/modules/auth/OnboardingStoreScreen";
 import { CatalogView } from "@/modules/catalog/CatalogView";
 import { CartView } from "@/modules/pos/CartView";
+import { DebtorsView } from "@/modules/debtors/DebtorsView";
 import { SalesHistoryView } from "@/modules/sales/SalesHistoryView";
 import { SettingsView } from "@/modules/settings/SettingsView";
 
-type TabKey = "catalog" | "cart" | "history" | "settings";
+type TabKey = "catalog" | "cart" | "debtors" | "history" | "settings";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -32,13 +34,27 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export function AppShell() {
-  const { configured, loading, user, store, sales, isOnline, syncing } =
-    useStore();
+  const {
+    configured,
+    loading,
+    user,
+    store,
+    sales,
+    debtors,
+    isOnline,
+    syncing,
+  } = useStore();
   const { itemCount, total } = useCart();
   const [activeTab, setActiveTab] = useState<TabKey>("catalog");
+  const [focusDebtorId, setFocusDebtorId] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [dismissedInstall, setDismissedInstall] = useState(false);
+
+  const activeDebtorsCount = useMemo(
+    () => debtors.filter((d) => !d.is_settled).length,
+    [debtors]
+  );
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -167,6 +183,26 @@ export function AppShell() {
 
           <button
             type="button"
+            onClick={() => setActiveTab("debtors")}
+            className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-sm font-extrabold transition ${
+              activeTab === "debtors"
+                ? "bg-amber-50 text-amber-950"
+                : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
+            }`}
+          >
+            <span className="flex items-center gap-3">
+              <BookUser className="h-5 w-5" />
+              Fiados (Deudores)
+            </span>
+            {activeDebtorsCount > 0 && (
+              <span className="tabular-nums rounded-full bg-amber-600 px-2 py-0.5 text-xs font-extrabold text-white">
+                {activeDebtorsCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab("history")}
             className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-sm font-extrabold transition ${
               activeTab === "history"
@@ -176,7 +212,7 @@ export function AppShell() {
           >
             <span className="flex items-center gap-3">
               <History className="h-5 w-5" />
-              Historial de cuentas
+              Historial de ventas
             </span>
             {sales.length > 0 && (
               <span className="tabular-nums rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-bold text-zinc-700">
@@ -200,9 +236,9 @@ export function AppShell() {
         </nav>
       </aside>
 
-      {/* Cabecera móvil */}
-      <header className="border-b border-[#E8E5DC] bg-white px-4 py-2.5 md:hidden">
-        <div className="flex items-center justify-between">
+      {/* Cabecera móvil con acceso directo a Ajustes arriba a la derecha */}
+      <header className="border-b border-[#E8E5DC] bg-white px-3.5 py-2.5 md:hidden">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white">
               <Store className="h-5 w-5" />
@@ -227,26 +263,42 @@ export function AppShell() {
             </div>
           </div>
 
-          {installPrompt && !dismissedInstall && (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => void handleInstallNow()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-extrabold text-white shadow-2xs"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Instalar App
-              </button>
-              <button
-                type="button"
-                aria-label="Ocultar aviso de instalación"
-                onClick={() => setDismissedInstall(true)}
-                className="rounded-lg p-1.5 text-zinc-400 hover:text-zinc-700"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          )}
+          <div className="flex shrink-0 items-center gap-1.5">
+            {installPrompt && !dismissedInstall && (
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  onClick={() => void handleInstallNow()}
+                  className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-2.5 py-2 text-xs font-extrabold text-white shadow-2xs"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Instalar
+                </button>
+                <button
+                  type="button"
+                  aria-label="Ocultar aviso de instalación"
+                  onClick={() => setDismissedInstall(true)}
+                  className="p-1 text-zinc-400 hover:text-zinc-700"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("settings")}
+              aria-label="Ajustes"
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-extrabold transition ${
+                activeTab === "settings"
+                  ? "border-teal-700 bg-teal-50 text-teal-900"
+                  : "border-zinc-200 bg-[#FAFAF7] text-zinc-700"
+              }`}
+            >
+              <Settings className="h-4 w-4" />
+              Ajustes
+            </button>
+          </div>
         </div>
       </header>
 
@@ -257,6 +309,16 @@ export function AppShell() {
           <CartView
             onGoToCatalog={() => setActiveTab("catalog")}
             onGoToHistory={() => setActiveTab("history")}
+            onOpenDebtorSheet={(debtorId) => {
+              setFocusDebtorId(debtorId);
+              setActiveTab("debtors");
+            }}
+          />
+        )}
+        {activeTab === "debtors" && (
+          <DebtorsView
+            initialDebtorId={focusDebtorId}
+            onClearInitialDebtor={() => setFocusDebtorId(null)}
           />
         )}
         {activeTab === "history" && <SalesHistoryView />}
@@ -292,7 +354,7 @@ export function AppShell() {
         </div>
       )}
 
-      {/* Navegación inferior de 4 pestañas claras en móvil */}
+      {/* Navegación inferior con las 4 herramientas diarias del mostrador */}
       <nav
         aria-label="Navegación principal"
         className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#E2DDD0] bg-white/98 backdrop-blur-md md:hidden"
@@ -341,6 +403,30 @@ export function AppShell() {
 
           <button
             type="button"
+            onClick={() => setActiveTab("debtors")}
+            className={`relative flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-extrabold transition ${
+              activeTab === "debtors"
+                ? "bg-amber-50 text-amber-950"
+                : "text-zinc-600"
+            }`}
+          >
+            <div className="relative">
+              <BookUser
+                className={`h-5 w-5 ${
+                  activeTab === "debtors" ? "stroke-[2.5]" : ""
+                }`}
+              />
+              {activeDebtorsCount > 0 && (
+                <span className="tabular-nums absolute -top-1.5 -right-3.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-black text-white">
+                  {activeDebtorsCount}
+                </span>
+              )}
+            </div>
+            Fiados
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab("history")}
             className={`flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-extrabold transition ${
               activeTab === "history"
@@ -354,23 +440,6 @@ export function AppShell() {
               }`}
             />
             Historial
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("settings")}
-            className={`flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-extrabold transition ${
-              activeTab === "settings"
-                ? "bg-teal-50 text-teal-900"
-                : "text-zinc-600"
-            }`}
-          >
-            <Settings
-              className={`h-5 w-5 ${
-                activeTab === "settings" ? "stroke-[2.5]" : ""
-              }`}
-            />
-            Ajustes
           </button>
         </div>
       </nav>

@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import {
   ArrowLeft,
   Banknote,
+  BookUser,
   Check,
   CheckCircle2,
   Loader2,
@@ -32,10 +33,16 @@ import type { PaymentMethod, SaleRecord } from "@/types/database";
 interface CartViewProps {
   onGoToCatalog: () => void;
   onGoToHistory: () => void;
+  onOpenDebtorSheet: (debtorId: string) => void;
 }
 
-export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
-  const { store, recordSale, updateSaleDetails, deleteSale } = useStore();
+export function CartView({
+  onGoToCatalog,
+  onGoToHistory,
+  onOpenDebtorSheet,
+}: CartViewProps) {
+  const { store, debtors, recordSale, updateSaleDetails, deleteSale } =
+    useStore();
   const {
     items,
     total,
@@ -50,11 +57,15 @@ export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
 
   const [paidInput, setPaidInput] = useState("");
   const [customerName, setCustomerName] = useState("");
+  const [selectedDebtorId, setSelectedDebtorId] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
   const [saleNote, setSaleNote] = useState("");
   const [savingSale, setSavingSale] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [lastSavedSale, setLastSavedSale] = useState<SaleRecord | null>(null);
+  const [lastSavedDebtorId, setLastSavedDebtorId] = useState<string | null>(
+    null
+  );
   const [showSavedModal, setShowSavedModal] = useState(false);
 
   const [confirmClear, setConfirmClear] = useState(false);
@@ -63,9 +74,16 @@ export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
   const [editingPriceText, setEditingPriceText] = useState("");
 
   const [showCustomBox, setShowCustomBox] = useState(false);
-  const [customMode, setCustomMode] = useState<"charge" | "discount">("discount");
+  const [customMode, setCustomMode] = useState<"charge" | "discount">(
+    "discount"
+  );
   const [customLabel, setCustomLabel] = useState("");
   const [customAmountText, setCustomAmountText] = useState("");
+
+  const activeDebtors = useMemo(
+    () => debtors.filter((d) => !d.is_settled),
+    [debtors]
+  );
 
   const paidAmount = useMemo(() => {
     const num = parseSolesInput(paidInput);
@@ -86,6 +104,7 @@ export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
     clearCart();
     setPaidInput("");
     setCustomerName("");
+    setSelectedDebtorId(null);
     setSaleNote("");
     setPaymentMethod("cash");
     setConfirmClear(false);
@@ -96,10 +115,19 @@ export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
   async function handleSaveSale() {
     if (items.length === 0) return;
     setSaveError(null);
+
+    if (paymentMethod === "credit" && !customerName.trim() && !selectedDebtorId) {
+      setSaveError(
+        "Para guardar como Fiado, escribe o toca el nombre de la persona."
+      );
+      return;
+    }
+
     setSavingSale(true);
     try {
-      const saved = await recordSale({
+      const { sale, debtorId } = await recordSale({
         customer_name: customerName.trim() || null,
+        debtor_id: paymentMethod === "credit" ? selectedDebtorId : null,
         payment_method: paymentMethod,
         items,
         total,
@@ -109,10 +137,12 @@ export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
         notes: saleNote.trim() || null,
       });
 
-      setLastSavedSale(saved);
+      setLastSavedSale(sale);
+      setLastSavedDebtorId(debtorId);
       clearCart();
       setPaidInput("");
       setCustomerName("");
+      setSelectedDebtorId(null);
       setSaleNote("");
       setPaymentMethod("cash");
       setEditingLineId(null);
@@ -178,29 +208,53 @@ export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
         )}
       </div>
 
-      {/* Confirmación de última cuenta recién guardada */}
+      {/* Confirmación tras guardar venta o fiado */}
       {lastSavedSale && items.length === 0 && (
-        <div className="mb-4 rounded-2xl border border-emerald-300 bg-emerald-50 p-4">
-          <div className="flex items-start justify-between gap-3">
+        <div
+          className={`mb-4 rounded-2xl border p-4 ${
+            lastSavedDebtorId
+              ? "border-amber-300 bg-amber-50"
+              : "border-emerald-300 bg-emerald-50"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
+              <CheckCircle2
+                className={`mt-0.5 h-5 w-5 shrink-0 ${
+                  lastSavedDebtorId ? "text-amber-700" : "text-emerald-700"
+                }`}
+              />
               <div>
-                <p className="text-sm font-extrabold text-emerald-950">
-                  ¡Cuenta guardada en el historial!
+                <p className="text-sm font-extrabold text-zinc-950">
+                  {lastSavedDebtorId
+                    ? `¡Productos apuntados en la hoja de fiado de ${lastSavedSale.customer_name}!`
+                    : "¡Cuenta guardada en el historial!"}
                 </p>
-                <p className="mt-0.5 text-xs font-semibold text-emerald-900">
-                  {lastSavedSale.customer_name || "Cliente mostrador"} · Total:{" "}
+                <p className="mt-0.5 text-xs font-semibold text-zinc-700">
+                  Total registrado:{" "}
                   <strong>{formatSoles(lastSavedSale.total)}</strong>
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowSavedModal(true)}
-              className="shrink-0 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-extrabold text-white hover:bg-emerald-800"
-            >
-              Ver boleta
-            </button>
+
+            {lastSavedDebtorId ? (
+              <button
+                type="button"
+                onClick={() => onOpenDebtorSheet(lastSavedDebtorId)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-amber-700"
+              >
+                <BookUser className="h-4 w-4" />
+                Abrir su hoja de fiado
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowSavedModal(true)}
+                className="shrink-0 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-emerald-800"
+              >
+                Ver boleta
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -208,7 +262,7 @@ export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
       {confirmClear && (
         <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-3.5">
           <span className="text-sm font-bold text-amber-950">
-            ¿Vaciar la cuenta sin guardarla en el historial?
+            ¿Vaciar la cuenta sin guardarla?
           </span>
           <div className="flex shrink-0 gap-2">
             <button
@@ -238,7 +292,7 @@ export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
             Lista para una nueva cuenta
           </p>
           <p className="mt-1 text-sm text-zinc-500">
-            Suma productos desde Precios o revisa cuentas anteriores en Historial.
+            Suma productos desde Precios o revisa tus cuentas y fiados.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2.5">
             <button
@@ -521,75 +575,83 @@ export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
           </div>
 
           {/* Calculadora de vuelto */}
-          <div className="rounded-2xl border border-[#E8E5DC] bg-white p-5 shadow-2xs">
-            <div className="mb-3 flex items-center gap-2">
-              <Banknote className="h-5 w-5 text-teal-700" />
-              <h3 className="text-base font-extrabold text-zinc-900">
-                Calculadora de vuelto{" "}
-                <span className="text-xs font-normal text-zinc-500">
-                  (también queda registrado en la boleta)
-                </span>
-              </h3>
-            </div>
+          {paymentMethod !== "credit" && (
+            <div className="rounded-2xl border border-[#E8E5DC] bg-white p-5 shadow-2xs">
+              <div className="mb-3 flex items-center gap-2">
+                <Banknote className="h-5 w-5 text-teal-700" />
+                <h3 className="text-base font-extrabold text-zinc-900">
+                  Calculadora de vuelto{" "}
+                  <span className="text-xs font-normal text-zinc-500">
+                    (queda registrado en la boleta)
+                  </span>
+                </h3>
+              </div>
 
-            <div className="mb-3 flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setPaidInput(total.toFixed(2))}
-                className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-extrabold text-teal-800 hover:bg-teal-100"
-              >
-                Exacto ({formatSoles(total)})
-              </button>
-              {PERU_BILL_PRESETS.map((bill) => (
+              <div className="mb-3 flex flex-wrap gap-1.5">
                 <button
-                  key={bill}
                   type="button"
-                  onClick={() => setPaidInput(String(bill))}
-                  className={`tabular-nums rounded-lg px-3 py-1.5 text-sm font-bold transition ${
-                    paidAmount === bill
-                      ? "bg-teal-700 text-white"
-                      : "border border-zinc-300 bg-[#FAFAF7] text-zinc-800 hover:border-teal-600"
+                  onClick={() => setPaidInput(total.toFixed(2))}
+                  className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-extrabold text-teal-800 hover:bg-teal-100"
+                >
+                  Exacto ({formatSoles(total)})
+                </button>
+                {PERU_BILL_PRESETS.map((bill) => (
+                  <button
+                    key={bill}
+                    type="button"
+                    onClick={() => setPaidInput(String(bill))}
+                    className={`tabular-nums rounded-lg px-3 py-1.5 text-sm font-bold transition ${
+                      paidAmount === bill
+                        ? "bg-teal-700 text-white"
+                        : "border border-zinc-300 bg-[#FAFAF7] text-zinc-800 hover:border-teal-600"
+                    }`}
+                  >
+                    S/ {bill}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative">
+                <span className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-lg font-extrabold text-zinc-500">
+                  S/
+                </span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={paidInput}
+                  onChange={(e) => setPaidInput(e.target.value)}
+                  placeholder="¿Con cuánto paga el cliente? (opcional)"
+                  className="tabular-nums w-full rounded-xl border border-zinc-300 bg-[#FAFAF7] py-3 pr-4 pl-12 text-xl font-extrabold text-zinc-900 placeholder:text-sm placeholder:font-medium placeholder:text-zinc-400 focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
+                />
+              </div>
+
+              {paidAmount > 0 && (
+                <div
+                  className={`mt-4 rounded-xl px-4 py-3.5 ${
+                    changeAmount >= 0
+                      ? "border border-emerald-200 bg-emerald-50 text-emerald-950"
+                      : "border border-amber-200 bg-amber-50 text-amber-950"
                   }`}
                 >
-                  S/ {bill}
-                </button>
-              ))}
+                  <span className="block text-xs font-bold uppercase">
+                    {changeAmount >= 0 ? "Vuelto a entregar" : "Todavía falta"}
+                  </span>
+                  <span className="tabular-nums mt-0.5 block text-2xl font-black">
+                    {formatSoles(Math.abs(changeAmount))}
+                  </span>
+                </div>
+              )}
             </div>
+          )}
 
-            <div className="relative">
-              <span className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-lg font-extrabold text-zinc-500">
-                S/
-              </span>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={paidInput}
-                onChange={(e) => setPaidInput(e.target.value)}
-                placeholder="¿Con cuánto paga el cliente? (opcional)"
-                className="tabular-nums w-full rounded-xl border border-zinc-300 bg-[#FAFAF7] py-3 pr-4 pl-12 text-xl font-extrabold text-zinc-900 placeholder:text-sm placeholder:font-medium placeholder:text-zinc-400 focus:border-teal-600 focus:bg-white focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
-              />
-            </div>
-
-            {paidAmount > 0 && (
-              <div
-                className={`mt-4 rounded-xl px-4 py-3.5 ${
-                  changeAmount >= 0
-                    ? "border border-emerald-200 bg-emerald-50 text-emerald-950"
-                    : "border border-amber-200 bg-amber-50 text-amber-950"
-                }`}
-              >
-                <span className="block text-xs font-bold uppercase">
-                  {changeAmount >= 0 ? "Vuelto a entregar" : "Todavía falta"}
-                </span>
-                <span className="tabular-nums mt-0.5 block text-2xl font-black">
-                  {formatSoles(Math.abs(changeAmount))}
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* Datos opcionales para guardar la cuenta en el historial */}
-          <div className="space-y-3 rounded-2xl border border-teal-200 bg-white p-5 shadow-2xs">
+          {/* Guardar cuenta / enviar a Fiados */}
+          <div
+            className={`space-y-3 rounded-2xl border p-5 shadow-2xs ${
+              paymentMethod === "credit"
+                ? "border-amber-400 bg-amber-50/55"
+                : "border-teal-200 bg-white"
+            }`}
+          >
             <h3 className="text-base font-extrabold text-zinc-950">
               Guardar cuenta realizada
             </h3>
@@ -601,7 +663,7 @@ export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
                 className={`rounded-xl border py-2.5 text-xs font-extrabold transition ${
                   paymentMethod === "cash"
                     ? "border-teal-700 bg-teal-700 text-white"
-                    : "border-zinc-300 bg-[#FAFAF7] text-zinc-800"
+                    : "border-zinc-300 bg-white text-zinc-800"
                 }`}
               >
                 💵 Efectivo
@@ -612,7 +674,7 @@ export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
                 className={`rounded-xl border py-2.5 text-xs font-extrabold transition ${
                   paymentMethod === "yape_plin"
                     ? "border-purple-700 bg-purple-700 text-white"
-                    : "border-zinc-300 bg-[#FAFAF7] text-zinc-800"
+                    : "border-zinc-300 bg-white text-zinc-800"
                 }`}
               >
                 📱 Yape / Plin
@@ -623,30 +685,93 @@ export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
                 className={`rounded-xl border py-2.5 text-xs font-extrabold transition ${
                   paymentMethod === "credit"
                     ? "border-amber-600 bg-amber-600 text-white"
-                    : "border-zinc-300 bg-[#FAFAF7] text-zinc-800"
+                    : "border-zinc-300 bg-white text-zinc-800"
                 }`}
               >
                 📝 Fiado
               </button>
             </div>
 
+            {/* Si elige Fiado, mostrar deudores existentes en 1 toque */}
+            {paymentMethod === "credit" && activeDebtors.length > 0 && (
+              <div>
+                <span className="mb-1.5 block text-xs font-extrabold text-amber-950">
+                  Toca una persona que ya tiene cuenta o escribe una nueva:
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeDebtors.map((d) => {
+                    const selected = selectedDebtorId === d.id;
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedDebtorId(d.id);
+                          setCustomerName(d.name);
+                        }}
+                        className={`rounded-full border px-3 py-1.5 text-xs font-extrabold transition ${
+                          selected
+                            ? "border-amber-700 bg-amber-700 text-white"
+                            : "border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+                        }`}
+                      >
+                        {d.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="relative">
               <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-zinc-400" />
               <input
                 type="text"
                 value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Nombre del cliente (opcional — ej. Sra. Carmen)"
-                className="w-full rounded-xl border border-zinc-300 bg-[#FAFAF7] py-2.5 pr-3.5 pl-10 text-sm font-semibold text-zinc-900 placeholder:font-normal placeholder:text-zinc-400 focus:border-teal-600 focus:bg-white focus:outline-none"
+                onChange={(e) => {
+                  setCustomerName(e.target.value);
+                  setSelectedDebtorId(null);
+                }}
+                placeholder={
+                  paymentMethod === "credit"
+                    ? "Nombre de la persona (obligatorio para Fiado) *"
+                    : "Nombre del cliente (opcional — ej. Sra. Carmen)"
+                }
+                className={`w-full rounded-xl border bg-white py-2.5 pr-3.5 pl-10 text-sm font-semibold text-zinc-900 placeholder:font-normal placeholder:text-zinc-400 focus:outline-none ${
+                  paymentMethod === "credit"
+                    ? "border-amber-400 focus:border-amber-600"
+                    : "border-zinc-300 focus:border-teal-600"
+                }`}
               />
             </div>
+
+            {paymentMethod === "credit" && (
+              <div>
+                <label className="mb-1 block text-xs font-bold text-amber-950">
+                  ¿Dejó una parte pagada ahorita? (opcional)
+                </label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs font-extrabold text-zinc-500">
+                    S/
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={paidInput}
+                    onChange={(e) => setPaidInput(e.target.value)}
+                    placeholder="0.00 (si todo queda fiado, déjalo vacío)"
+                    className="tabular-nums w-full rounded-xl border border-amber-300 bg-white py-2 pr-3 pl-8 text-sm font-bold text-zinc-900 placeholder:font-normal placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
 
             <input
               type="text"
               value={saleNote}
               onChange={(e) => setSaleNote(e.target.value)}
               placeholder="Nota opcional (ej. mandó a su hijo, llevó envase...)"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFAF7] px-3.5 py-2 text-xs font-medium text-zinc-900 placeholder:text-zinc-400 focus:border-teal-600 focus:bg-white focus:outline-none"
+              className="w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-900 placeholder:text-zinc-400 focus:border-teal-600 focus:outline-none"
             />
 
             {saveError && (
@@ -659,14 +784,22 @@ export function CartView({ onGoToCatalog, onGoToHistory }: CartViewProps) {
               type="button"
               disabled={savingSale}
               onClick={() => void handleSaveSale()}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 py-4 text-base font-black text-white shadow-sm transition hover:bg-teal-800 active:scale-[0.99] disabled:opacity-60"
+              className={`flex w-full items-center justify-center gap-2 rounded-xl py-4 text-base font-black text-white shadow-sm transition active:scale-[0.99] disabled:opacity-60 ${
+                paymentMethod === "credit"
+                  ? "bg-amber-600 hover:bg-amber-700"
+                  : "bg-teal-700 hover:bg-teal-800"
+              }`}
             >
               {savingSale ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
+              ) : paymentMethod === "credit" ? (
+                <BookUser className="h-5 w-5" />
               ) : (
                 <Save className="h-5 w-5" />
               )}
-              Guardar cuenta · {formatSoles(total)}
+              {paymentMethod === "credit"
+                ? `Anotar en Cuaderno de Fiados · ${formatSoles(total)}`
+                : `Guardar cuenta · ${formatSoles(total)}`}
             </button>
           </div>
 
