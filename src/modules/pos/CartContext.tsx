@@ -14,20 +14,24 @@ import {
   getEffectivePricePerKg,
   roundMoney,
 } from "@/lib/pricing";
-import type { CartItem, Product } from "@/types/database";
+import type { CartItem, PriceTier, Product } from "@/types/database";
 
-const CART_STORAGE_KEY = "bodega_la_esquina_cart_v1";
+const CART_STORAGE_KEY = "bodega_la_esquina_cart_v2";
 
 interface CartContextValue {
   items: CartItem[];
   itemCount: number;
   total: number;
   addUnitProduct: (product: Product, quantity?: number) => void;
+  addTierProduct: (product: Product, tier: PriceTier) => void;
   addWeightProduct: (
     product: Product,
     grams: number,
     explicitAmount?: number
   ) => void;
+  addCustomLine: (label: string, amount: number) => void;
+  overrideLineSubtotal: (lineId: string, newSubtotal: number) => void;
+  resetLineSubtotal: (lineId: string) => void;
   incrementItem: (lineId: string) => void;
   decrementItem: (lineId: string) => void;
   removeItem: (lineId: string) => void;
@@ -67,18 +71,22 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     const unitPrice = roundMoney(Number(product.display_price));
     setItems((prev) => {
       const existing = prev.find(
-        (item) => item.productId === product.id && item.saleType !== "weight"
+        (item) =>
+          item.lineId === `${product.id}-unit` &&
+          (item.saleType === "unit" || item.saleType === "pack")
       );
       if (existing) {
         const nextQty = existing.quantity + quantity;
         const unitWord = product.sale_type === "pack" ? "paq." : "unid.";
+        const normalSubtotal = roundMoney(nextQty * unitPrice);
         return prev.map((item) =>
           item.lineId === existing.lineId
             ? {
                 ...item,
                 quantity: nextQty,
                 detailLabel: `${nextQty} ${unitWord} × S/ ${unitPrice.toFixed(2)}`,
-                subtotal: roundMoney(nextQty * unitPrice),
+                originalSubtotal: undefined,
+                subtotal: normalSubtotal,
               }
             : item
         );
@@ -97,6 +105,47 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         subtotal: roundMoney(quantity * unitPrice),
       };
       return [...prev, nextItem];
+    });
+  }, []);
+
+  const addTierProduct = useCallback((product: Product, tier: PriceTier) => {
+    const tierPrice = roundMoney(Number(tier.price));
+    const lineId = `${product.id}-tier-${tier.id}`;
+
+    setItems((prev) => {
+      const existing = prev.find((item) => item.lineId === lineId);
+      if (existing) {
+        const nextQty = existing.quantity + 1;
+        return prev.map((item) =>
+          item.lineId === lineId
+            ? {
+                ...item,
+                quantity: nextQty,
+                detailLabel:
+                  nextQty === 1
+                    ? `Oferta: ${tier.label}`
+                    : `${nextQty} × (${tier.label} · S/ ${tierPrice.toFixed(2)})`,
+                originalSubtotal: undefined,
+                subtotal: roundMoney(nextQty * tierPrice),
+              }
+            : item
+        );
+      }
+
+      return [
+        ...prev,
+        {
+          lineId,
+          productId: product.id,
+          name: `${product.name} (${tier.label})`,
+          brandOrNote: product.brand_or_note,
+          saleType: "tier",
+          quantity: 1,
+          unitPrice: tierPrice,
+          detailLabel: `Oferta: ${tier.label}`,
+          subtotal: tierPrice,
+        },
+      ];
     });
   }, []);
 
@@ -133,16 +182,94 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const addCustomLine = useCallback((label: string, amount: number) => {
+    const cleanAmount = roundMoney(amount);
+    if (!Number.isFinite(cleanAmount) || cleanAmount === 0) return;
+
+    const lineId = `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setItems((prev) => [
+      ...prev,
+      {
+        lineId,
+        productId: "custom",
+        name: label.trim() || (cleanAmount < 0 ? "Descuento / Rebaja" : "Monto suelto"),
+        brandOrNote: null,
+        saleType: "custom",
+        quantity: 1,
+        unitPrice: cleanAmount,
+        detailLabel:
+          cleanAmount < 0 ? "Rebaja solo en esta cuenta" : "Monto libre",
+        subtotal: cleanAmount,
+      },
+    ]);
+  }, []);
+
+  const overrideLineSubtotal = useCallback(
+    (lineId: string, newSubtotal: number) => {
+      const clean = roundMoney(Math.max(0, newSubtotal));
+      setItems((prev) =>
+        prev.map((item) => {
+          if (item.lineId !== lineId) return item;
+          const baseOriginal = item.originalSubtotal ?? item.subtotal;
+          if (clean === baseOriginal) {
+            return {
+              ...item,
+              originalSubtotal: undefined,
+              subtotal: baseOriginal,
+            };
+          }
+          return {
+            ...item,
+            originalSubtotal: baseOriginal,
+            subtotal: clean,
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const resetLineSubtotal = useCallback((lineId: string) => {
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.lineId !== lineId || item.originalSubtotal === undefined) {
+          return item;
+        }
+        return {
+          ...item,
+          subtotal: item.originalSubtotal,
+          originalSubtotal: undefined,
+        };
+      })
+    );
+  }, []);
+
   const incrementItem = useCallback((lineId: string) => {
     setItems((prev) =>
       prev.map((item) => {
-        if (item.lineId !== lineId || item.saleType === "weight") return item;
+        if (
+          item.lineId !== lineId ||
+          item.saleType === "weight" ||
+          item.saleType === "custom"
+        ) {
+          return item;
+        }
         const nextQty = item.quantity + 1;
+        if (item.saleType === "tier") {
+          return {
+            ...item,
+            quantity: nextQty,
+            detailLabel: `${nextQty} × S/ ${item.unitPrice.toFixed(2)}`,
+            originalSubtotal: undefined,
+            subtotal: roundMoney(nextQty * item.unitPrice),
+          };
+        }
         const unitWord = item.saleType === "pack" ? "paq." : "unid.";
         return {
           ...item,
           quantity: nextQty,
           detailLabel: `${nextQty} ${unitWord} × S/ ${item.unitPrice.toFixed(2)}`,
+          originalSubtotal: undefined,
           subtotal: roundMoney(nextQty * item.unitPrice),
         };
       })
@@ -153,14 +280,33 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setItems((prev) =>
       prev
         .map((item) => {
-          if (item.lineId !== lineId || item.saleType === "weight") return item;
+          if (
+            item.lineId !== lineId ||
+            item.saleType === "weight" ||
+            item.saleType === "custom"
+          ) {
+            return item;
+          }
           const nextQty = item.quantity - 1;
           if (nextQty <= 0) return null;
+          if (item.saleType === "tier") {
+            return {
+              ...item,
+              quantity: nextQty,
+              detailLabel:
+                nextQty === 1
+                  ? "Oferta especial"
+                  : `${nextQty} × S/ ${item.unitPrice.toFixed(2)}`,
+              originalSubtotal: undefined,
+              subtotal: roundMoney(nextQty * item.unitPrice),
+            };
+          }
           const unitWord = item.saleType === "pack" ? "paq." : "unid.";
           return {
             ...item,
             quantity: nextQty,
             detailLabel: `${nextQty} ${unitWord} × S/ ${item.unitPrice.toFixed(2)}`,
+            originalSubtotal: undefined,
             subtotal: roundMoney(nextQty * item.unitPrice),
           };
         })
@@ -178,15 +324,19 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const itemCount = useMemo(
     () =>
-      items.reduce(
-        (acc, item) => acc + (item.saleType === "weight" ? 1 : item.quantity),
-        0
-      ),
+      items.reduce((acc, item) => {
+        if (item.saleType === "custom" && item.subtotal < 0) return acc;
+        return acc + (item.saleType === "weight" ? 1 : item.quantity);
+      }, 0),
     [items]
   );
 
   const total = useMemo(
-    () => roundMoney(items.reduce((acc, item) => acc + item.subtotal, 0)),
+    () =>
+      Math.max(
+        0,
+        roundMoney(items.reduce((acc, item) => acc + item.subtotal, 0))
+      ),
     [items]
   );
 
@@ -196,7 +346,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       itemCount,
       total,
       addUnitProduct,
+      addTierProduct,
       addWeightProduct,
+      addCustomLine,
+      overrideLineSubtotal,
+      resetLineSubtotal,
       incrementItem,
       decrementItem,
       removeItem,
@@ -207,7 +361,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       itemCount,
       total,
       addUnitProduct,
+      addTierProduct,
       addWeightProduct,
+      addCustomLine,
+      overrideLineSubtotal,
+      resetLineSubtotal,
       incrementItem,
       decrementItem,
       removeItem,

@@ -10,6 +10,7 @@ import {
   Plus,
   Scale,
   Search,
+  Tag,
   WifiOff,
   X,
 } from "lucide-react";
@@ -24,7 +25,7 @@ import { useCart } from "@/modules/pos/CartContext";
 import { WeightCalculatorModal } from "./WeightCalculatorModal";
 import { ProductFormModal } from "./ProductFormModal";
 import { BulkAddModal } from "./BulkAddModal";
-import type { Product, ProductInput } from "@/types/database";
+import type { PriceTier, Product, ProductInput } from "@/types/database";
 
 const PAGE_SIZE = 18;
 
@@ -45,6 +46,7 @@ export function CatalogView() {
   const {
     items: cartItems,
     addUnitProduct,
+    addTierProduct,
     addWeightProduct,
     incrementItem,
     decrementItem,
@@ -72,7 +74,6 @@ export function CatalogView() {
     return map;
   }, [categories]);
 
-  // Contador por categoría para mostrar solo categorías con productos y su cantidad
   const categoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const p of products) {
@@ -91,11 +92,10 @@ export function CatalogView() {
     [categories, categoryCounts, selectedCategory]
   );
 
-  // Mapa rápido de cantidades en carrito para productos por unidad/paquete
   const unitCartMap = useMemo(() => {
     const map = new Map<string, { lineId: string; quantity: number }>();
     for (const item of cartItems) {
-      if (item.saleType !== "weight") {
+      if (item.saleType === "unit" || item.saleType === "pack") {
         map.set(item.productId, {
           lineId: item.lineId,
           quantity: item.quantity,
@@ -123,7 +123,7 @@ export function CatalogView() {
     if (sortOrder === "price_asc") {
       return [...list].sort((a, b) => a.display_price - b.display_price);
     }
-    return list; // Ya viene ordenado A-Z en StoreContext
+    return list;
   }, [products, selectedCategory, saleFilter, deferredQuery, sortOrder]);
 
   const totalPages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
@@ -153,6 +153,11 @@ export function CatalogView() {
     }, 2200);
   }
 
+  function handleAddTier(product: Product, tier: PriceTier) {
+    addTierProduct(product, tier);
+    flashToast(`+${product.name} (${tier.label} · ${formatSoles(tier.price)})`);
+  }
+
   async function handleSaveProduct(input: ProductInput, existingId?: string) {
     if (existingId) {
       await updateProduct(existingId, input);
@@ -179,7 +184,7 @@ export function CatalogView() {
 
   return (
     <div className="pb-40 md:pb-12">
-      {/* Cabecera fija con buscador grande y accesible */}
+      {/* Cabecera fija con buscador */}
       <div className="sticky top-0 z-20 border-b border-[#E4E0D5] bg-[#FAFAF7]/95 px-3.5 pt-3 pb-2.5 backdrop-blur-md">
         <div className="mx-auto max-w-3xl space-y-2.5">
           <div className="relative flex items-center">
@@ -188,7 +193,7 @@ export function CatalogView() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar producto (ej. Pepsi, arroz, fruta...)"
+              placeholder="Buscar producto (ej. Hot dog, limón, Pepsi...)"
               aria-label="Buscar producto"
               className="w-full rounded-2xl border-2 border-[#D6D1C4] bg-white py-3.5 pr-20 pl-12 text-base font-semibold text-zinc-950 shadow-2xs placeholder:font-normal placeholder:text-zinc-400 focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20 focus:outline-none"
             />
@@ -205,7 +210,6 @@ export function CatalogView() {
             )}
           </div>
 
-          {/* Categorías con contador real */}
           <div
             className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5"
             role="tablist"
@@ -242,7 +246,6 @@ export function CatalogView() {
             })}
           </div>
 
-          {/* Barra secundaria compacta: Tipo de venta + Orden + Carga por lista */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
             <div className="inline-flex rounded-xl border border-[#DCD7CA] bg-white p-0.5">
               <button
@@ -317,7 +320,6 @@ export function CatalogView() {
 
       {/* Contenido de productos */}
       <div className="mx-auto max-w-3xl px-3.5 pt-3">
-        {/* Resumen de resultados y limpiar filtros */}
         <div className="mb-2.5 flex items-center justify-between text-xs font-semibold text-zinc-600">
           <span>
             {filteredProducts.length === 0
@@ -375,6 +377,7 @@ export function CatalogView() {
                 const isWeight = product.sale_type === "weight";
                 const perKg = isWeight ? getEffectivePricePerKg(product) : null;
                 const inCart = unitCartMap.get(product.id);
+                const tiers = product.price_tiers ?? [];
 
                 return (
                   <article
@@ -392,52 +395,77 @@ export function CatalogView() {
                         : ""
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <h3 className="line-clamp-2 text-[17px] leading-snug font-extrabold text-zinc-950">
-                          {product.name}
-                        </h3>
+                    <div>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <h3 className="line-clamp-2 text-[17px] leading-snug font-extrabold text-zinc-950">
+                            {product.name}
+                          </h3>
 
-                        {product.brand_or_note && (
-                          <p className="mt-1 line-clamp-1 text-sm font-semibold text-zinc-600">
-                            {product.brand_or_note}
-                          </p>
-                        )}
+                          {product.brand_or_note && (
+                            <p className="mt-1 line-clamp-1 text-sm font-semibold text-zinc-600">
+                              {product.brand_or_note}
+                            </p>
+                          )}
 
-                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                          {cat && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-bold text-zinc-700">
-                              <span aria-hidden>{cat.icon}</span>
-                              {cat.name}
-                            </span>
-                          )}
-                          {isWeight && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-950">
-                              <Scale className="h-3 w-3" />A granel
-                            </span>
-                          )}
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            {cat && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-bold text-zinc-700">
+                                <span aria-hidden>{cat.icon}</span>
+                                {cat.name}
+                              </span>
+                            )}
+                            {isWeight && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-950">
+                                <Scale className="h-3 w-3" />A granel
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 text-right">
+                          <div className="tabular-nums text-[22px] leading-none font-black tracking-tight text-teal-800">
+                            {formatSoles(product.display_price)}
+                          </div>
+                          <div className="mt-1 text-xs font-extrabold text-zinc-600">
+                            {UNIT_LABELS[product.display_unit].short}
+                          </div>
+                          {isWeight &&
+                            product.display_unit !== "kg" &&
+                            perKg !== null && (
+                              <div className="tabular-nums mt-0.5 text-xs font-semibold text-zinc-500">
+                                {formatSoles(perKg)} / kg
+                              </div>
+                            )}
                         </div>
                       </div>
 
-                      {/* Precio bien grande y legible */}
-                      <div className="shrink-0 text-right">
-                        <div className="tabular-nums text-[22px] leading-none font-black tracking-tight text-teal-800">
-                          {formatSoles(product.display_price)}
+                      {/* Pastillas de ofertas / precios especiales tocables */}
+                      {tiers.length > 0 && (
+                        <div
+                          className="mt-3 flex flex-wrap gap-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {tiers.map((tier) => (
+                            <button
+                              key={tier.id}
+                              type="button"
+                              onClick={() => handleAddTier(product, tier)}
+                              title="Toca para sumar esta oferta a la cuenta"
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-extrabold text-teal-950 transition hover:bg-teal-100 active:scale-95"
+                            >
+                              <Tag className="h-3 w-3 text-teal-700" />
+                              <span>{tier.label}:</span>
+                              <span className="tabular-nums text-teal-800">
+                                {formatSoles(tier.price)}
+                              </span>
+                              <Plus className="h-3.5 w-3.5 text-teal-700" />
+                            </button>
+                          ))}
                         </div>
-                        <div className="mt-1 text-xs font-extrabold text-zinc-600">
-                          {UNIT_LABELS[product.display_unit].short}
-                        </div>
-                        {isWeight &&
-                          product.display_unit !== "kg" &&
-                          perKg !== null && (
-                            <div className="tabular-nums mt-0.5 text-xs font-semibold text-zinc-500">
-                              {formatSoles(perKg)} / kg
-                            </div>
-                          )}
-                      </div>
+                      )}
                     </div>
 
-                    {/* Fila de acciones grandes para celular */}
                     <div
                       className="mt-3 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3"
                       onClick={(e) => e.stopPropagation()}
@@ -501,7 +529,6 @@ export function CatalogView() {
               })}
             </div>
 
-            {/* Paginación clara y cómoda para pulgar */}
             {totalPages > 1 && (
               <nav
                 aria-label="Paginación de productos"
@@ -536,7 +563,6 @@ export function CatalogView() {
         )}
       </div>
 
-      {/* Botón flotante + Agregar producto */}
       <button
         type="button"
         onClick={() => setShowCreateModal(true)}
@@ -546,14 +572,12 @@ export function CatalogView() {
         Agregar
       </button>
 
-      {/* Toast confirmación */}
       {toast && (
         <div className="pointer-events-none fixed top-20 left-1/2 z-40 -translate-x-1/2 rounded-full bg-zinc-900 px-4 py-2 text-xs font-extrabold text-white shadow-lg">
           {toast}
         </div>
       )}
 
-      {/* Modal calculadora de peso */}
       {weightProduct && (
         <WeightCalculatorModal
           product={weightProduct}
@@ -566,7 +590,6 @@ export function CatalogView() {
         />
       )}
 
-      {/* Modal crear producto */}
       {showCreateModal && (
         <ProductFormModal
           categories={categories}
@@ -581,7 +604,6 @@ export function CatalogView() {
         />
       )}
 
-      {/* Modal editar producto */}
       {editingProduct && (
         <ProductFormModal
           product={editingProduct}
@@ -593,7 +615,6 @@ export function CatalogView() {
         />
       )}
 
-      {/* Modal carga rápida por lista */}
       {showBulkModal && (
         <BulkAddModal
           categories={categories}

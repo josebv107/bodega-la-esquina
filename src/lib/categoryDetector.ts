@@ -163,6 +163,14 @@ const CATEGORY_KEYWORDS: { categoryMatch: string[]; keywords: string[] }[] = [
       "salchicha",
       "chorizo",
       "tocino",
+      "pate",
+      "razzeto",
+      "razetto",
+      "nino",
+      "san fernando",
+      "braedt",
+      "suiza",
+      "otto kunz",
       "mantequilla",
       "margarina",
       "manty",
@@ -305,9 +313,6 @@ export interface DetectedCategoryResult {
   confident: boolean;
 }
 
-/**
- * Detecta automáticamente la mejor categoría según el nombre y marca/nota del producto.
- */
 export function detectCategoryForProduct(
   name: string,
   brandOrNote: string,
@@ -333,7 +338,6 @@ export function detectCategoryForProduct(
       }
     }
 
-    // Regla extra: si incluye volumen en mL o L (ej. "355 mL", "2L") suele ser Bebidas salvo que ya cayó en Limpieza
     if (/\b\d+(?:[.,]\d+)?\s*(?:ml|l|lt|litro|litros)\b/i.test(text)) {
       const bebidas = categories.find((c) =>
         normalizeSearch(c.name).includes("bebida")
@@ -344,7 +348,6 @@ export function detectCategoryForProduct(
     }
   }
 
-  // Por defecto caer en "Otros" (o si no existe, "Abarrotes") para no ensuciar categorías específicas
   const otros =
     categories.find((c) => normalizeSearch(c.name).includes("otro")) ??
     categories.find((c) => normalizeSearch(c.name).includes("abarrote")) ??
@@ -354,29 +357,45 @@ export function detectCategoryForProduct(
 }
 
 /**
- * Busca si ya existe un producto prácticamente igual (ignorando espacios, tildes y plural simple)
- * para evitar duplicados accidentales como "Jugo Gloria 1.5 L" y "Jugo Gloria 1.5L".
+ * Busca si ya existe un producto igual considerando tanto el nombre como la marca/nota
+ * (así "Hot Dog" marca "Razzeto" y "Hot Dog" marca "San Fernando" NO chocan como duplicados).
  */
 export function findSimilarProduct(
   name: string,
+  brandOrNote: string,
   products: Product[],
   excludeId?: string
 ): Product | null {
-  const compactTarget = normalizeSearch(name).replace(/\s+/g, "");
-  if (compactTarget.length < 3) return null;
+  const compactName = normalizeSearch(name).replace(/\s+/g, "");
+  if (compactName.length < 3) return null;
 
-  const singularTarget = compactTarget.replace(/s$/, "");
+  const compactBrand = normalizeSearch(brandOrNote).replace(/\s+/g, "");
+  const singularName = compactName.replace(/s$/, "");
 
   for (const p of products) {
     if (excludeId && p.id === excludeId) continue;
-    const compactExisting = normalizeSearch(p.name).replace(/\s+/g, "");
-    const singularExisting = compactExisting.replace(/s$/, "");
-    if (
-      compactExisting === compactTarget ||
-      (singularTarget.length >= 4 && singularExisting === singularTarget)
-    ) {
-      return p;
+    const existingName = normalizeSearch(p.name).replace(/\s+/g, "");
+    const existingBrand = normalizeSearch(p.brand_or_note ?? "").replace(
+      /\s+/g,
+      ""
+    );
+    const singularExisting = existingName.replace(/s$/, "");
+
+    const sameName =
+      existingName === compactName ||
+      (singularName.length >= 4 && singularExisting === singularName);
+
+    if (!sameName) continue;
+
+    // Si el usuario escribió una marca/nota distinta a la del producto existente, es otra variante válida
+    if (compactBrand && existingBrand && compactBrand !== existingBrand) {
+      continue;
     }
+    if (compactBrand && !existingBrand && !existingName.includes(compactBrand)) {
+      continue;
+    }
+
+    return p;
   }
   return null;
 }
@@ -391,13 +410,6 @@ export interface ParsedBulkLine {
   categoryIcon?: string;
 }
 
-/**
- * Parsea líneas rápidas del tipo:
- * - "Coca Cola 1.5 L - 6.50"
- * - "Camote amarillo - 2.80 kg"
- * - "Aceituna verde - 6.00 1/4"
- * - "Maní salado 4.50 100g"
- */
 export function parseBulkProductLines(
   rawText: string,
   categories: Category[]
@@ -408,9 +420,8 @@ export function parseBulkProductLines(
     .filter((l) => l.raw.length > 0);
 
   return lines.map(({ raw, lineNumber }) => {
-    // Detectar unidad opcional al final y precio
     const match = raw.match(
-      /^(.+?)(?:\s*[-–:|]\s*|\s+)(?:s\/\.?\s*)?(\d+(?:[.,]\d{1,2})?)\s*(kg|kilo|1\/2|medio|1\/4|cuarto|100\s*g|paq|paquete|unid|unidad|c\/u)?$/i
+      /^(.+?)(?:\s*[-–:|]\s*|\s+)(?:s\/\.?\s*)?(\d+(?:[.,]\d{1,2})?)\s*(kg|kilo|1\/2|medio|1\/4|cuarto|paq|paquete|unid|unidad|c\/u)?$/i
     );
 
     if (!match) {
@@ -418,7 +429,7 @@ export function parseBulkProductLines(
         lineNumber,
         raw,
         valid: false,
-        error: "Usa el formato: Nombre - Precio (ej. Coca Cola 1.5 L - 6.50)",
+        error: "Usa el formato: Nombre - Precio (ej. Hot Dog Razzeto x3 - 3.50)",
       };
     }
 
@@ -439,7 +450,6 @@ export function parseBulkProductLines(
     if (unitRaw === "kg" || unitRaw === "kilo") displayUnit = "kg";
     else if (unitRaw === "1/2" || unitRaw === "medio") displayUnit = "half_kg";
     else if (unitRaw === "1/4" || unitRaw === "cuarto") displayUnit = "quarter_kg";
-    else if (unitRaw === "100g") displayUnit = "100g";
     else if (unitRaw === "paq" || unitRaw === "paquete") displayUnit = "pack";
 
     const detected = detectCategoryForProduct(cleanName, "", categories);
@@ -457,6 +467,7 @@ export function parseBulkProductLines(
         sale_type: saleTypeFromDisplayUnit(displayUnit),
         display_unit: displayUnit,
         display_price: price,
+        price_tiers: [],
         barcode: null,
       },
     };

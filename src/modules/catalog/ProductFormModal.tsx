@@ -7,6 +7,7 @@ import {
   Loader2,
   Plus,
   Sparkles,
+  Tag,
   Trash2,
   X,
 } from "lucide-react";
@@ -27,18 +28,33 @@ import {
 import type {
   Category,
   DisplayUnit,
+  PriceTier,
   Product,
   ProductInput,
 } from "@/types/database";
 
+// Solo las 4 formas reales y prácticas en que se vende en la bodega
 const UNIT_OPTIONS: { value: DisplayUnit; label: string; hint: string }[] = [
-  { value: "unit", label: "Unidad", hint: "Botella, lata, bolsa" },
+  { value: "unit", label: "Unidad", hint: "Empaque, botella, bolsa" },
   { value: "kg", label: "1 Kilo", hint: "Fruta, arroz, azúcar" },
-  { value: "quarter_kg", label: "¼ Kilo", hint: "Aceituna, queso" },
-  { value: "half_kg", label: "½ Kilo", hint: "Menestra, fideo" },
-  { value: "100g", label: "100 g", hint: "Jamonada, maní" },
-  { value: "pack", label: "Paquete", hint: "Six-pack, tira" },
+  { value: "quarter_kg", label: "¼ Kilo", hint: "Arándano, aceituna" },
+  { value: "half_kg", label: "½ Kilo", hint: "Menestras, avena" },
 ];
+
+const TIER_PRESETS = [
+  "3 unid.",
+  "7 unid.",
+  "½ ciento",
+  "1 ciento",
+  "Six-pack",
+  "Tira",
+];
+
+interface EditableTierRow {
+  id: string;
+  label: string;
+  priceText: string;
+}
 
 interface ProductFormModalProps {
   product?: Product | null;
@@ -65,11 +81,27 @@ export function ProductFormModal({
   const [name, setName] = useState(product?.name ?? defaultName);
   const [brandOrNote, setBrandOrNote] = useState(product?.brand_or_note ?? "");
   const [displayUnit, setDisplayUnit] = useState<DisplayUnit>(
-    product?.display_unit ?? "unit"
+    product?.display_unit &&
+      product.display_unit !== "100g" &&
+      product.display_unit !== "pack"
+      ? product.display_unit
+      : "unit"
   );
   const [priceText, setPriceText] = useState(
     product ? String(product.display_price) : ""
   );
+
+  const [tierRows, setTierRows] = useState<EditableTierRow[]>(() =>
+    (product?.price_tiers ?? []).map((t) => ({
+      id: t.id,
+      label: t.label,
+      priceText: String(t.price),
+    }))
+  );
+  const [showTiersSection, setShowTiersSection] = useState(
+    Boolean(product && (product.price_tiers?.length ?? 0) > 0)
+  );
+
   const [manualCategoryId, setManualCategoryId] = useState<string | null>(
     product?.category_id ?? null
   );
@@ -88,14 +120,17 @@ export function ProductFormModal({
 
   const effectiveCategory = useMemo(() => {
     if (manualCategoryId) {
-      return categories.find((c) => c.id === manualCategoryId) ?? autoDetected.category;
+      return (
+        categories.find((c) => c.id === manualCategoryId) ??
+        autoDetected.category
+      );
     }
     return autoDetected.category;
   }, [manualCategoryId, categories, autoDetected.category]);
 
   const similarExisting = useMemo(
-    () => findSimilarProduct(name, existingProducts, product?.id),
-    [name, existingProducts, product?.id]
+    () => findSimilarProduct(name, brandOrNote, existingProducts, product?.id),
+    [name, brandOrNote, existingProducts, product?.id]
   );
 
   const numericPrice = useMemo(() => parseSolesInput(priceText), [priceText]);
@@ -104,6 +139,32 @@ export function ProductFormModal({
     if (!Number.isFinite(numericPrice) || numericPrice <= 0) return null;
     return calculatePricePerKg(numericPrice, displayUnit);
   }, [numericPrice, displayUnit]);
+
+  function addEmptyTier(presetLabel = "") {
+    setShowTiersSection(true);
+    setTierRows((prev) => [
+      ...prev,
+      {
+        id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        label: presetLabel,
+        priceText: "",
+      },
+    ]);
+  }
+
+  function updateTierRow(
+    id: string,
+    field: "label" | "priceText",
+    val: string
+  ) {
+    setTierRows((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, [field]: val } : row))
+    );
+  }
+
+  function removeTierRow(id: string) {
+    setTierRows((prev) => prev.filter((row) => row.id !== id));
+  }
 
   async function saveInternal(keepOpenForNext: boolean) {
     setError(null);
@@ -119,6 +180,25 @@ export function ProductFormModal({
       return;
     }
 
+    const parsedTiers: PriceTier[] = [];
+    for (const row of tierRows) {
+      const cleanLabel = row.label.trim();
+      const rawPrice = row.priceText.trim();
+      if (!cleanLabel && !rawPrice) continue;
+      const tierPrice = parseSolesInput(rawPrice);
+      if (!cleanLabel || !Number.isFinite(tierPrice) || tierPrice < 0) {
+        setError(
+          "Completa el nombre y precio de cada oferta especial (o bórrala con la X)."
+        );
+        return;
+      }
+      parsedTiers.push({
+        id: row.id,
+        label: cleanLabel,
+        price: tierPrice,
+      });
+    }
+
     setSaving(true);
     try {
       await onSave(
@@ -129,16 +209,21 @@ export function ProductFormModal({
           sale_type: saleTypeFromDisplayUnit(displayUnit),
           display_unit: displayUnit,
           display_price: numericPrice,
+          price_tiers: parsedTiers,
           barcode: barcode.trim() || null,
         },
         product?.id
       );
 
       if (keepOpenForNext && !product) {
-        setSavedBanner(`Guardado: ${cleanedName} (${formatSoles(numericPrice)})`);
+        setSavedBanner(
+          `Guardado: ${cleanedName} (${formatSoles(numericPrice)})`
+        );
         setName("");
         setBrandOrNote("");
         setPriceText("");
+        setTierRows([]);
+        setShowTiersSection(false);
         setBarcode("");
         setManualCategoryId(null);
         setShowCategoryPicker(false);
@@ -188,7 +273,10 @@ export function ProductFormModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#E8E5DC] bg-white px-5 py-4">
-          <h2 id="modal-prod-title" className="text-lg font-extrabold text-zinc-900">
+          <h2
+            id="modal-prod-title"
+            className="text-lg font-extrabold text-zinc-900"
+          >
             {product ? "Editar producto" : "Agregar producto"}
           </h2>
           <button
@@ -214,7 +302,7 @@ export function ProductFormModal({
               htmlFor="prod-name"
               className="mb-1.5 block text-sm font-bold text-zinc-900"
             >
-              Nombre (y tamaño si aplica) *
+              Nombre, marca y presentación *
             </label>
             <input
               ref={nameInputRef}
@@ -224,18 +312,23 @@ export function ProductFormModal({
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Ej. Pepsi 500 mL, Durazno, Arroz"
+              placeholder="Ej. Hot Dog Razzeto x3, Limón, Pepsi 500 mL"
               className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-base font-semibold text-zinc-900 placeholder:font-normal placeholder:text-zinc-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
             />
 
-            {/* Aviso inteligente si ya existe para evitar duplicados */}
             {similarExisting && (
               <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2">
                 <div className="flex items-start gap-2 text-xs text-amber-950">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                   <span>
-                    Ya existe <strong>{similarExisting.name}</strong> a{" "}
-                    <strong>{formatSoles(similarExisting.display_price)}</strong>
+                    Ya existe <strong>{similarExisting.name}</strong>
+                    {similarExisting.brand_or_note
+                      ? ` (${similarExisting.brand_or_note})`
+                      : ""}{" "}
+                    a{" "}
+                    <strong>
+                      {formatSoles(similarExisting.display_price)}
+                    </strong>
                   </span>
                 </div>
                 {onSwitchToEdit && (
@@ -251,13 +344,13 @@ export function ProductFormModal({
             )}
           </div>
 
-          {/* 2. Precio y Unidad */}
+          {/* 2. Precio principal y las 4 unidades limpias */}
           <div>
             <label
               htmlFor="prod-price"
               className="mb-1.5 block text-sm font-bold text-zinc-900"
             >
-              Precio en Soles ({UNIT_LABELS[displayUnit].short}) *
+              Precio normal ({UNIT_LABELS[displayUnit].short}) *
             </label>
             <div className="relative">
               <span className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-xl font-extrabold text-zinc-500">
@@ -280,7 +373,7 @@ export function ProductFormModal({
             <span className="mb-1.5 block text-sm font-bold text-zinc-900">
               ¿Cómo se vende?
             </span>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {UNIT_OPTIONS.map((opt) => {
                 const active = displayUnit === opt.value;
                 return (
@@ -288,7 +381,7 @@ export function ProductFormModal({
                     key={opt.value}
                     type="button"
                     onClick={() => setDisplayUnit(opt.value)}
-                    className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                    className={`rounded-xl border px-3.5 py-2.5 text-left transition ${
                       active
                         ? "border-teal-700 bg-teal-700 text-white shadow-2xs"
                         : "border-zinc-300 bg-white text-zinc-800 hover:border-zinc-400"
@@ -298,7 +391,7 @@ export function ProductFormModal({
                       {opt.label}
                     </span>
                     <span
-                      className={`mt-0.5 block truncate text-[11px] ${
+                      className={`mt-0.5 block truncate text-xs ${
                         active ? "text-teal-100" : "text-zinc-500"
                       }`}
                     >
@@ -319,23 +412,108 @@ export function ProductFormModal({
                   · ¼ kg:{" "}
                   <strong>
                     {formatSoles(calculateWeightPrice(previewPerKg, 250))}
-                  </strong>{" "}
-                  · 100g:{" "}
-                  <strong>
-                    {formatSoles(calculateWeightPrice(previewPerKg, 100))}
                   </strong>
                 </span>
               </div>
             )}
           </div>
 
-          {/* 3. Marca / saco / nota (opcional) */}
+          {/* 3. Ofertas o precios especiales por cantidad (ej. Limón 7 x S/1, ½ ciento S/5) */}
+          <div className="rounded-2xl border border-teal-200 bg-teal-50/45 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Tag className="h-4 w-4 text-teal-800" />
+                <span className="text-sm font-extrabold text-zinc-900">
+                  Precios por cantidad / ofertas
+                </span>
+              </div>
+              {!showTiersSection && (
+                <button
+                  type="button"
+                  onClick={() => addEmptyTier("")}
+                  className="rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-extrabold text-white hover:bg-teal-800"
+                >
+                  + Agregar
+                </button>
+              )}
+            </div>
+            <p className="mt-0.5 text-xs text-zinc-600">
+              Ej. en Limón: <strong>7 unid. → S/ 1.00</strong> y{" "}
+              <strong>½ ciento → S/ 5.00</strong>
+            </p>
+
+            {showTiersSection && (
+              <div className="mt-3 space-y-2.5">
+                {/* Atajos rápidos para no escribir de más */}
+                <div className="flex flex-wrap gap-1">
+                  {TIER_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => addEmptyTier(preset)}
+                      className="rounded-full border border-teal-300 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-900 hover:bg-teal-100"
+                    >
+                      + {preset}
+                    </button>
+                  ))}
+                </div>
+
+                {tierRows.map((row) => (
+                  <div key={row.id} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={row.label}
+                      onChange={(e) =>
+                        updateTierRow(row.id, "label", e.target.value)
+                      }
+                      placeholder="Ej. 7 unid. o ½ ciento"
+                      className="min-w-0 flex-1 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold text-zinc-900 placeholder:font-normal focus:border-teal-600 focus:outline-none"
+                    />
+                    <div className="relative w-28 shrink-0">
+                      <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs font-extrabold text-zinc-500">
+                        S/
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={row.priceText}
+                        onChange={(e) =>
+                          updateTierRow(row.id, "priceText", e.target.value)
+                        }
+                        placeholder="5.00"
+                        className="tabular-nums w-full rounded-xl border border-zinc-300 bg-white py-2 pr-2.5 pl-7 text-sm font-extrabold text-zinc-900 focus:border-teal-600 focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removeTierRow(row.id)}
+                      aria-label="Quitar oferta"
+                      className="rounded-lg p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={() => addEmptyTier("")}
+                  className="inline-flex items-center gap-1 text-xs font-extrabold text-teal-800 hover:underline"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Otra presentación u oferta
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 4. Nota adicional / sabores (opcional) */}
           <div>
             <label
               htmlFor="prod-note"
               className="mb-1.5 block text-sm font-bold text-zinc-800"
             >
-              Marca, saco o sabores{" "}
+              Nota, saco o sabores del mismo precio{" "}
               <span className="font-normal text-zinc-500">(opcional)</span>
             </label>
             <input
@@ -343,18 +521,20 @@ export function ProductFormModal({
               type="text"
               value={brandOrNote}
               onChange={(e) => setBrandOrNote(e.target.value)}
-              placeholder="Ej. Saco verde, Costeño, varios sabores..."
+              placeholder="Ej. Saco verde, varios sabores, de pollo..."
               className="w-full rounded-xl border border-zinc-300 px-4 py-2.5 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
             />
           </div>
 
-          {/* 4. Categoría DETECTADA AUTOMÁTICAMENTE (no estorba, cambiable en 1 toque) */}
+          {/* 5. Categoría automática */}
           {categories.length > 0 && (
             <div className="rounded-xl border border-[#E8E5DC] bg-[#FAFAF7] p-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700">
                   <Sparkles className="h-3.5 w-3.5 text-teal-700" />
-                  <span>Categoría {manualCategoryId ? "elegida" : "automática"}:</span>
+                  <span>
+                    Categoría {manualCategoryId ? "elegida" : "automática"}:
+                  </span>
                   <strong className="text-zinc-900">
                     {effectiveCategory
                       ? `${effectiveCategory.icon} ${effectiveCategory.name}`
@@ -416,7 +596,7 @@ export function ProductFormModal({
             </div>
           )}
 
-          {/* Código de barras colapsado para no recargar el formulario */}
+          {/* Código de barras opcional */}
           <div>
             {!showAdvanced ? (
               <button

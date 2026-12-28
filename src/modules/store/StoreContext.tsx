@@ -19,18 +19,20 @@ import {
   calculatePricePerKg,
   cleanProductName,
   normalizeSearch,
+  roundMoney,
   saleTypeFromDisplayUnit,
 } from "@/lib/pricing";
 import { detectCategoryForProduct } from "@/lib/categoryDetector";
 import type {
   Category,
+  PriceTier,
   Product,
   ProductInput,
   Store,
   StoreMember,
 } from "@/types/database";
 
-const CACHE_KEY = "bodega_la_esquina_cache_v2";
+const CACHE_KEY = "bodega_la_esquina_cache_v3";
 
 interface CachedSnapshot {
   userId: string;
@@ -67,6 +69,24 @@ interface StoreContextValue {
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
+function normalizePriceTiers(raw: unknown): PriceTier[] {
+  if (!Array.isArray(raw)) return [];
+  const tiers: PriceTier[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const label = String(obj.label ?? "").trim();
+    const price = roundMoney(Number(obj.price ?? NaN));
+    if (!label || !Number.isFinite(price) || price < 0) continue;
+    tiers.push({
+      id: String(obj.id || `${label}-${price}`),
+      label,
+      price,
+    });
+  }
+  return tiers;
+}
+
 function normalizeProductRow(row: Record<string, unknown>): Product {
   return {
     id: String(row.id),
@@ -81,6 +101,7 @@ function normalizeProductRow(row: Record<string, unknown>): Product {
       row.price_per_kg !== null && row.price_per_kg !== undefined
         ? Number(row.price_per_kg)
         : null,
+    price_tiers: normalizePriceTiers(row.price_tiers),
     barcode: row.barcode ? String(row.barcode) : null,
     image_url: row.image_url ? String(row.image_url) : null,
     is_active: Boolean(row.is_active),
@@ -145,7 +166,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Mantener caché local sincronizada cuando cambian productos o categorías en memoria
   useEffect(() => {
     if (!user || !store || !role) return;
     saveCache({
@@ -175,7 +195,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      // Hidratación instantánea desde caché local para que la app abra en <50 ms
       const cached = readCache();
       if (cached && cached.userId === currentUser.id) {
         setStore((prev) => prev ?? cached.store);
@@ -313,7 +332,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, [configured, loadStoreForUser]);
 
-  // Sincronización Realtime INCREMENTAL (sin recargar toda la tabla ni trabar la pantalla)
   useEffect(() => {
     if (!configured || !store?.id) return;
 
@@ -455,8 +473,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         input.display_price,
         input.display_unit
       );
+      const cleanTiers = normalizePriceTiers(input.price_tiers ?? []);
 
-      // Si no se especificó categoría, detectarla automáticamente
       const resolvedCategoryId =
         input.category_id ||
         detectCategoryForProduct(
@@ -479,6 +497,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             display_unit: input.display_unit,
             display_price: input.display_price,
             price_per_kg: pricePerKg,
+            price_tiers: cleanTiers,
             barcode: input.barcode?.trim() || null,
           })
           .select("*")
@@ -531,6 +550,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           display_unit: input.display_unit,
           display_price: input.display_price,
           price_per_kg: pricePerKg,
+          price_tiers: normalizePriceTiers(input.price_tiers ?? []),
           barcode: input.barcode?.trim() || null,
         };
       });
@@ -572,6 +592,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         input.display_price,
         input.display_unit
       );
+      const cleanTiers = normalizePriceTiers(input.price_tiers ?? []);
 
       const updated = await withNetworkRetry(async () => {
         const supabase = createClient();
@@ -585,6 +606,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             display_unit: input.display_unit,
             display_price: input.display_price,
             price_per_kg: pricePerKg,
+            price_tiers: cleanTiers,
             barcode: input.barcode?.trim() || null,
           })
           .eq("id", id)
@@ -625,8 +647,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const autoClassifyExistingProducts = useCallback(async (): Promise<number> => {
     if (!store || categories.length === 0) return 0;
 
-    // Reclasificar productos que quedaron por defecto en Abarrotes, Otros o sin categoría
-    // cuando el detector automático tiene una coincidencia clara (confident = true).
     const defaultCategoryIds = new Set(
       categories
         .filter((c) => {

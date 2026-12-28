@@ -8,6 +8,14 @@ export type DisplayUnit =
   | "100g"
   | "pack";
 
+export interface PriceTier {
+  id: string;
+  /** Ej: "7 unid.", "½ ciento (50)", "3 x", "Six-pack" */
+  label: string;
+  /** Precio total de esa oferta o presentación en soles (ej: 1.00, 5.00) */
+  price: number;
+}
+
 export interface Store {
   id: string;
   name: string;
@@ -42,6 +50,7 @@ export interface Product {
   display_unit: DisplayUnit;
   display_price: number;
   price_per_kg: number | null;
+  price_tiers: PriceTier[];
   barcode: string | null;
   image_url: string | null;
   is_active: boolean;
@@ -57,24 +66,27 @@ export interface ProductInput {
   sale_type: SaleType;
   display_unit: DisplayUnit;
   display_price: number;
+  price_tiers?: PriceTier[];
   barcode?: string | null;
 }
 
 export interface CartItem {
-  /** Identificador único dentro de la cuenta (permite distintos pesos del mismo producto) */
+  /** Identificador único dentro de la cuenta */
   lineId: string;
   productId: string;
   name: string;
   brandOrNote: string | null;
-  saleType: SaleType;
-  /** Cantidad para productos por unidad/paquete (ej: 2 unidades) */
+  saleType: SaleType | "tier" | "custom";
+  /** Cantidad de unidades o paquetes */
   quantity: number;
-  /** Precio unitario (para unidad/paquete) o precio por kilo (para peso) */
+  /** Precio unitario original o precio por kilo */
   unitPrice: number;
-  /** Gramos totales si saleType === 'weight' (ej: 250 para 1/4 kg) */
+  /** Gramos totales si saleType === 'weight' */
   grams?: number;
-  /** Etiqueta legible (ej: "1/4 kg (250 g)", "S/ 2.00 · 500 g", "2 unid.") */
+  /** Etiqueta legible */
   detailLabel: string;
-  /** Subtotal en soles redondeado a 2 decimales */
+  /** Subtotal calculado normal (antes de rebaja puntual, si la hubo) */
+  originalSubtotal?: number;
+  /** Subtotal final en soles (puede ser negativo si es un descuento/redondeo) */
   subtotal: number;
 }
