@@ -30,6 +30,7 @@ interface CartContextValue {
     explicitAmount?: number
   ) => void;
   addCustomLine: (label: string, amount: number) => void;
+  setLineMissingBottles: (lineId: string, missingCount: number) => void;
   overrideLineSubtotal: (lineId: string, newSubtotal: number) => void;
   resetLineSubtotal: (lineId: string) => void;
   incrementItem: (lineId: string) => void;
@@ -69,6 +70,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const addUnitProduct = useCallback((product: Product, quantity = 1) => {
     const unitPrice = roundMoney(Number(product.display_price));
+    const depositUnit =
+      product.bottle_deposit && product.bottle_deposit > 0
+        ? roundMoney(Number(product.bottle_deposit))
+        : undefined;
+
     setItems((prev) => {
       const existing = prev.find(
         (item) =>
@@ -78,13 +84,25 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (existing) {
         const nextQty = existing.quantity + quantity;
         const unitWord = product.sale_type === "pack" ? "paq." : "unid.";
-        const normalSubtotal = roundMoney(nextQty * unitPrice);
+        const effectiveDeposit = existing.bottleDepositUnit ?? depositUnit;
+        const missing = Math.min(existing.missingBottles ?? 0, nextQty);
+        const depositExtra =
+          effectiveDeposit && missing > 0
+            ? roundMoney(missing * effectiveDeposit)
+            : 0;
+        const normalSubtotal = roundMoney(nextQty * unitPrice + depositExtra);
+        const depositNote =
+          missing > 0 && effectiveDeposit
+            ? ` + ${missing} env. (S/ ${depositExtra.toFixed(2)})`
+            : "";
         return prev.map((item) =>
           item.lineId === existing.lineId
             ? {
                 ...item,
                 quantity: nextQty,
-                detailLabel: `${nextQty} ${unitWord} × S/ ${unitPrice.toFixed(2)}`,
+                bottleDepositUnit: effectiveDeposit,
+                missingBottles: missing,
+                detailLabel: `${nextQty} ${unitWord} × S/ ${unitPrice.toFixed(2)}${depositNote}`,
                 originalSubtotal: undefined,
                 subtotal: normalSubtotal,
               }
@@ -101,6 +119,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         saleType: product.sale_type,
         quantity,
         unitPrice,
+        bottleDepositUnit: depositUnit,
+        missingBottles: 0,
         detailLabel: `${quantity} ${unitWord} × S/ ${unitPrice.toFixed(2)}`,
         subtotal: roundMoney(quantity * unitPrice),
       };
@@ -204,6 +224,35 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     ]);
   }, []);
 
+  const setLineMissingBottles = useCallback(
+    (lineId: string, missingCount: number) => {
+      setItems((prev) =>
+        prev.map((item) => {
+          if (item.lineId !== lineId || !item.bottleDepositUnit) return item;
+          const clamped = Math.max(
+            0,
+            Math.min(item.quantity, Math.round(missingCount))
+          );
+          const depositExtra = roundMoney(clamped * item.bottleDepositUnit);
+          const baseTotal = roundMoney(item.quantity * item.unitPrice);
+          const unitWord = item.saleType === "pack" ? "paq." : "unid.";
+          const depositNote =
+            clamped > 0
+              ? ` + ${clamped} env. (S/ ${depositExtra.toFixed(2)})`
+              : "";
+          return {
+            ...item,
+            missingBottles: clamped,
+            detailLabel: `${item.quantity} ${unitWord} × S/ ${item.unitPrice.toFixed(2)}${depositNote}`,
+            originalSubtotal: undefined,
+            subtotal: roundMoney(baseTotal + depositExtra),
+          };
+        })
+      );
+    },
+    []
+  );
+
   const overrideLineSubtotal = useCallback(
     (lineId: string, newSubtotal: number) => {
       const clean = roundMoney(Math.max(0, newSubtotal));
@@ -265,12 +314,21 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           };
         }
         const unitWord = item.saleType === "pack" ? "paq." : "unid.";
+        const missing = item.missingBottles ?? 0;
+        const depositExtra =
+          item.bottleDepositUnit && missing > 0
+            ? roundMoney(missing * item.bottleDepositUnit)
+            : 0;
+        const depositNote =
+          missing > 0 && item.bottleDepositUnit
+            ? ` + ${missing} env. (S/ ${depositExtra.toFixed(2)})`
+            : "";
         return {
           ...item,
           quantity: nextQty,
-          detailLabel: `${nextQty} ${unitWord} × S/ ${item.unitPrice.toFixed(2)}`,
+          detailLabel: `${nextQty} ${unitWord} × S/ ${item.unitPrice.toFixed(2)}${depositNote}`,
           originalSubtotal: undefined,
-          subtotal: roundMoney(nextQty * item.unitPrice),
+          subtotal: roundMoney(nextQty * item.unitPrice + depositExtra),
         };
       })
     );
@@ -302,12 +360,22 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             };
           }
           const unitWord = item.saleType === "pack" ? "paq." : "unid.";
+          const missing = Math.min(item.missingBottles ?? 0, nextQty);
+          const depositExtra =
+            item.bottleDepositUnit && missing > 0
+              ? roundMoney(missing * item.bottleDepositUnit)
+              : 0;
+          const depositNote =
+            missing > 0 && item.bottleDepositUnit
+              ? ` + ${missing} env. (S/ ${depositExtra.toFixed(2)})`
+              : "";
           return {
             ...item,
             quantity: nextQty,
-            detailLabel: `${nextQty} ${unitWord} × S/ ${item.unitPrice.toFixed(2)}`,
+            missingBottles: missing,
+            detailLabel: `${nextQty} ${unitWord} × S/ ${item.unitPrice.toFixed(2)}${depositNote}`,
             originalSubtotal: undefined,
-            subtotal: roundMoney(nextQty * item.unitPrice),
+            subtotal: roundMoney(nextQty * item.unitPrice + depositExtra),
           };
         })
         .filter((x): x is CartItem => x !== null)
@@ -349,6 +417,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       addTierProduct,
       addWeightProduct,
       addCustomLine,
+      setLineMissingBottles,
       overrideLineSubtotal,
       resetLineSubtotal,
       incrementItem,
@@ -364,6 +433,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       addTierProduct,
       addWeightProduct,
       addCustomLine,
+      setLineMissingBottles,
       overrideLineSubtotal,
       resetLineSubtotal,
       incrementItem,

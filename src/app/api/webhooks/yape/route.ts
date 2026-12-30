@@ -7,9 +7,8 @@ function buildUpstreamUrl(request: NextRequest): string | null {
   if (!supabaseUrl) return null;
 
   const base = supabaseUrl.replace(/\/+$/, "");
-  const token = request.nextUrl.searchParams.get("token");
-  const qs = token ? `?token=${encodeURIComponent(token)}` : "";
-  return `${base}/functions/v1/yape-webhook${qs}`;
+  const search = request.nextUrl.search || "";
+  return `${base}/functions/v1/yape-webhook${search}`;
 }
 
 export async function GET(request: NextRequest) {

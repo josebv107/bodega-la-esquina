@@ -62,10 +62,9 @@ export function YapeAlertsModal({ onClose }: YapeAlertsModalProps) {
       ? window.location.origin
       : "https://bodega-la-esquina.vercel.app";
   const webhookToken = store?.yape_webhook_token ?? "";
-  const webhookUrl = webhookToken
-    ? `${origin}/api/webhooks/yape?token=${webhookToken}`
+  const macrodroidGetUrl = webhookToken
+    ? `${origin}/api/webhooks/yape?token=${webhookToken}&text={notification}&title={not_title}`
     : "";
-  const jsonTemplate = `{"title":"[not_title]","text":"[not_text]"}`;
 
   async function copyText(key: string, text: string) {
     if (!text) return;
@@ -267,92 +266,92 @@ export function YapeAlertsModal({ onClose }: YapeAlertsModalProps) {
                 </p>
               </div>
 
-              <div className="space-y-2.5 rounded-2xl border border-[#E8E5DC] bg-[#FAFAF7] p-4 dark:border-[#243240] dark:bg-[#1A2631]">
+              <div className="space-y-3 rounded-2xl border border-[#E8E5DC] bg-[#FAFAF7] p-4 dark:border-[#243240] dark:bg-[#1A2631]">
                 <p className="text-sm font-black text-zinc-900 dark:text-white">
-                  Pasos en el celular que recibe los Yapes (Android):
+                  Opción 1 (Gratis en esta misma app): MacroDroid SIN JSON
+                </p>
+                <p className="text-[11px] text-zinc-600 dark:text-slate-400">
+                  No necesitas configurar POST ni JSON. Solo copias 1 enlace:
                 </p>
                 <ol className="list-decimal space-y-2 pl-4">
                   <li>
-                    Instala gratis <strong>MacroDroid</strong> (o{" "}
-                    <em>Notification Forwarder</em>) desde Google Play.
-                  </li>
-                  <li>
-                    Crea una Macro → <strong>Disparador:</strong>{" "}
+                    <strong>Disparador (rojo):</strong>{" "}
+                    <em>Eventos del dispositivo</em> → <em>Notificación</em> →{" "}
                     <em>Notificación recibida</em> → elige la app{" "}
-                    <strong>Yape</strong>.
+                    <strong>Yape</strong> → <em>Cualquier contenido</em>.
                   </li>
                   <li>
-                    En <strong>Acción:</strong> elige{" "}
-                    <em>Solicitud HTTP (POST)</em>, marca{" "}
-                    <strong>Content-Type: application/json</strong> y pega estos
-                    dos datos:
+                    <strong>Acción (azul):</strong> toca <strong>+</strong> →{" "}
+                    <em>Aplicaciones</em> →{" "}
+                    <strong>Abrir sitio web</strong>{" "}
+                    <span className="text-zinc-500 dark:text-slate-400">
+                      (si tu versión dice <em>Interacciones web → Petición HTTP</em>,
+                      déjalo en método <strong>GET</strong>)
+                    </span>
+                    .
+                  </li>
+                  <li>
+                    Pega este <strong>único enlace</strong> en el campo URL y
+                    marca la casilla{" "}
+                    <strong>“HTTP GET (sin navegador web)”</strong> (deja
+                    marcada <em>Codificar parámetros de URL</em>):
                   </li>
                 </ol>
 
-                <div className="space-y-2 pt-1">
-                  <div>
-                    <span className="mb-1 block text-[11px] font-bold uppercase text-zinc-500 dark:text-slate-400">
-                      1. URL de tu bodega (secreta):
-                    </span>
-                    <div className="flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white p-2 dark:border-[#2B3B4B] dark:bg-[#131C24]">
-                      <code className="min-w-0 flex-1 truncate text-[11px] font-semibold text-zinc-800 dark:text-slate-200">
-                        {webhookUrl || "Cargando enlace..."}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => void copyText("url", webhookUrl)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-purple-700 px-2.5 py-1.5 text-[11px] font-extrabold text-white"
-                      >
-                        {copiedKey === "url" ? (
-                          <Check className="h-3.5 w-3.5" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                        {copiedKey === "url" ? "Copiado" : "Copiar"}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className="mb-1 block text-[11px] font-bold uppercase text-zinc-500 dark:text-slate-400">
-                      2. Cuerpo JSON (Body):
-                    </span>
-                    <div className="flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white p-2 dark:border-[#2B3B4B] dark:bg-[#131C24]">
-                      <code className="min-w-0 flex-1 truncate text-[11px] font-semibold text-zinc-800 dark:text-slate-200">
-                        {jsonTemplate}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => void copyText("json", jsonTemplate)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-purple-700 px-2.5 py-1.5 text-[11px] font-extrabold text-white"
-                      >
-                        {copiedKey === "json" ? (
-                          <Check className="h-3.5 w-3.5" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                        {copiedKey === "json" ? "Copiado" : "Copiar"}
-                      </button>
-                    </div>
+                <div className="pt-1">
+                  <span className="mb-1 block text-[11px] font-bold uppercase text-zinc-500 dark:text-slate-400">
+                    Enlace listo para pegar en MacroDroid:
+                  </span>
+                  <div className="flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white p-2 dark:border-[#2B3B4B] dark:bg-[#131C24]">
+                    <code className="min-w-0 flex-1 truncate text-[11px] font-semibold text-zinc-800 dark:text-slate-200">
+                      {macrodroidGetUrl || "Cargando enlace..."}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => void copyText("url", macrodroidGetUrl)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-purple-700 px-2.5 py-1.5 text-[11px] font-extrabold text-white"
+                    >
+                      {copiedKey === "url" ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      {copiedKey === "url" ? "Copiado" : "Copiar"}
+                    </button>
                   </div>
                 </div>
 
-                <p className="pt-1 text-[11px] text-zinc-500 dark:text-slate-400">
-                  Tip: Los anuncios de publicidad de Yape sin monto en soles se
-                  ignoran solos para no darte falsas alarmas.
+                <p className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-950 dark:bg-amber-950/50 dark:text-amber-200">
+                  <strong>Importante en el celular de mamá:</strong> En Ajustes
+                  de Android → Aplicaciones → MacroDroid → Batería, pon{" "}
+                  <strong>“Sin restricciones”</strong> para que Android no lo
+                  duerma cuando la pantalla esté apagada.
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-[#E8E5DC] bg-white p-3.5 dark:border-[#243240] dark:bg-[#131C24]">
-                <p className="font-bold text-zinc-900 dark:text-slate-100">
-                  Opción oficial alternativa: Yape Empresa
+              <div className="space-y-2 rounded-2xl border border-[#E8E5DC] bg-white p-3.5 dark:border-[#243240] dark:bg-[#131C24]">
+                <p className="text-xs font-extrabold text-zinc-900 dark:text-slate-100">
+                  Opción 2: Apps listas en Play Store (Perú, sin configurar nada)
                 </p>
-                <p className="mt-1 text-[11px] text-zinc-600 dark:text-slate-400">
-                  Si alguna vez pasan a Yape Empresa, trae la función oficial{" "}
-                  <em>Perfil Ayudante</em> para ver los pagos en tu celular (ten
-                  en cuenta que Yape Empresa cobra comisión por venta). El método
-                  de MacroDroid de arriba es 100% gratis.
+                <p className="text-[11px] text-zinc-600 dark:text-slate-400">
+                  Si prefieres una app ya hecha solo para reenviar Yapes entre
+                  dos celulares (ninguna pide clave de banco, solo permiso de
+                  notificaciones):
                 </p>
+                <ul className="list-disc space-y-1 pl-4 text-[11px] text-zinc-700 dark:text-slate-300">
+                  <li>
+                    <strong>Tingu Alerta</strong> o <strong>NotiPay / NotiPagos</strong>{" "}
+                    (reenvían el aviso del Yape al celular del cajero).
+                  </li>
+                  <li>
+                    <strong>Revísalo</strong> (avisa por voz y puede mandar aviso
+                    por WhatsApp al personal).
+                  </li>
+                  <li>
+                    <strong>Yape Empresa (Perfil Ayudante):</strong> oficial
+                    dentro de Yape, aunque cobra comisión por venta.
+                  </li>
+                </ul>
               </div>
 
               <button

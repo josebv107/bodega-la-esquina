@@ -10,6 +10,7 @@ import {
   Loader2,
   Pencil,
   Plus,
+  Recycle,
   Search,
   Share2,
   UserPlus,
@@ -24,6 +25,7 @@ import {
   roundMoney,
 } from "@/lib/pricing";
 import { useStore } from "@/modules/store/StoreContext";
+import { BottleDepositsPanel } from "./BottleDepositsPanel";
 import type { Debtor, DebtorEntry } from "@/types/database";
 
 function formatShortDate(iso: string): string {
@@ -74,6 +76,7 @@ export function DebtorsView({
     products,
     debtors,
     debtorEntries,
+    bottleDeposits,
     createDebtor,
     updateDebtorInfo,
     addDebtorItem,
@@ -87,6 +90,7 @@ export function DebtorsView({
   const [selectedDebtorId, setSelectedDebtorId] = useState<string | null>(
     initialDebtorId ?? null
   );
+  const [section, setSection] = useState<"fiados" | "envases">("fiados");
   const [tab, setTab] = useState<"active" | "settled">("active");
   const [search, setSearch] = useState("");
 
@@ -830,30 +834,66 @@ export function DebtorsView({
     );
   }
 
-  // VISTA 1: LISTA GENERAL DE DEUDORES
+  // VISTA 1: LISTA GENERAL DE DEUDORES + ENVASES EN GARANTÍA
+  const pendingDepositsCount = bottleDeposits.filter(
+    (b) => b.status === "pending"
+  ).length;
+
   return (
     <div className="mx-auto max-w-2xl px-4 pt-4 pb-28 md:pb-10">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div>
-          <h2 className="text-xl font-extrabold text-zinc-950 dark:text-slate-100">
-            Cuaderno de Fiados
-          </h2>
-          <p className="text-xs font-medium text-zinc-600 dark:text-slate-400">
-            Toca a cualquier persona para ver su lista completa de productos y fechas
-          </p>
-        </div>
+      {/* Selector superior: Fiados vs Envases retornables */}
+      <div className="mb-4 grid grid-cols-2 rounded-2xl border border-[#E2DDD0] bg-white p-1 shadow-2xs dark:border-[#243240] dark:bg-[#131C24]">
         <button
           type="button"
-          onClick={() => {
-            setShowNewPerson((prev) => !prev);
-            setActionError(null);
-          }}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2.5 text-xs font-extrabold text-white shadow-2xs hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500"
+          onClick={() => setSection("fiados")}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-extrabold transition ${
+            section === "fiados"
+              ? "bg-amber-600 text-white shadow-2xs"
+              : "text-zinc-700 dark:text-slate-300"
+          }`}
         >
-          <UserPlus className="h-4 w-4" />
-          Nueva persona
+          <BookUser className="h-4 w-4" />
+          Fiados ({activeSummaries.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSection("envases")}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-extrabold transition ${
+            section === "envases"
+              ? "bg-sky-700 text-white shadow-2xs dark:bg-sky-600"
+              : "text-zinc-700 dark:text-slate-300"
+          }`}
+        >
+          <Recycle className="h-4 w-4" />
+          Envases ({pendingDepositsCount})
         </button>
       </div>
+
+      {section === "envases" ? (
+        <BottleDepositsPanel />
+      ) : (
+        <>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xl font-extrabold text-zinc-950 dark:text-slate-100">
+                Cuaderno de Fiados
+              </h2>
+              <p className="text-xs font-medium text-zinc-600 dark:text-slate-400">
+                Toca a cualquier persona para ver su lista completa de productos y fechas
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowNewPerson((prev) => !prev);
+                setActionError(null);
+              }}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2.5 text-xs font-extrabold text-white shadow-2xs hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500"
+            >
+              <UserPlus className="h-4 w-4" />
+              Nueva persona
+            </button>
+          </div>
 
       {showNewPerson && (
         <form
@@ -1032,6 +1072,8 @@ export function DebtorsView({
             </button>
           ))}
         </div>
+      )}
+        </>
       )}
     </div>
   );

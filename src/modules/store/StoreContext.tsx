@@ -25,6 +25,7 @@ import {
 import { detectCategoryForProduct } from "@/lib/categoryDetector";
 import { playYapeChime } from "@/lib/yapeSound";
 import type {
+  BottleDeposit,
   CartItem,
   Category,
   Debtor,
@@ -52,6 +53,7 @@ interface CachedSnapshot {
   debtors: Debtor[];
   debtorEntries: DebtorEntry[];
   yapeNotifications?: YapeNotification[];
+  bottleDeposits?: BottleDeposit[];
   savedAt: string;
 }
 
@@ -69,6 +71,19 @@ interface StoreContextValue {
   debtors: Debtor[];
   debtorEntries: DebtorEntry[];
   yapeNotifications: YapeNotification[];
+  bottleDeposits: BottleDeposit[];
+  createBottleDeposit: (input: {
+    customer_name?: string;
+    product_name: string;
+    quantity: number;
+    deposit_per_bottle: number;
+    notes?: string;
+  }) => Promise<BottleDeposit>;
+  returnBottleDeposit: (
+    id: string,
+    qtyToReturn: number
+  ) => Promise<BottleDeposit>;
+  deleteBottleDeposit: (id: string) => Promise<void>;
   latestYapeAlert: YapeNotification | null;
   dismissYapeAlert: () => void;
   sendTestYapeNotification: () => Promise<void>;
@@ -183,6 +198,10 @@ function normalizeProductRow(row: Record<string, unknown>): Product {
     expiration_date: row.expiration_date
       ? String(row.expiration_date).slice(0, 10)
       : null,
+    bottle_deposit:
+      row.bottle_deposit !== null && row.bottle_deposit !== undefined
+        ? Number(row.bottle_deposit)
+        : null,
     image_url: row.image_url ? String(row.image_url) : null,
     is_active: Boolean(row.is_active),
     created_at: String(row.created_at ?? new Date().toISOString()),
@@ -256,6 +275,30 @@ function normalizeYapeRow(row: Record<string, unknown>): YapeNotification {
   };
 }
 
+function normalizeBottleDepositRow(
+  row: Record<string, unknown>
+): BottleDeposit {
+  return {
+    id: String(row.id),
+    store_id: String(row.store_id),
+    sale_id: row.sale_id ? String(row.sale_id) : null,
+    product_id: row.product_id ? String(row.product_id) : null,
+    customer_name: String(row.customer_name ?? "Cliente mostrador"),
+    product_name: String(row.product_name ?? "Envase retornable"),
+    quantity: Number(row.quantity ?? 1),
+    returned_quantity: Number(row.returned_quantity ?? 0),
+    deposit_per_bottle: Number(row.deposit_per_bottle ?? 2),
+    status: row.status === "returned" ? "returned" : "pending",
+    notes: row.notes ? String(row.notes) : null,
+    created_at: String(row.created_at ?? new Date().toISOString()),
+    returned_at: row.returned_at ? String(row.returned_at) : null,
+  };
+}
+
+function sortBottleDepositsDesc(list: BottleDeposit[]): BottleDeposit[] {
+  return [...list].sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
 function sortProductsEs(list: Product[]): Product[] {
   return [...list].sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
@@ -314,6 +357,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [yapeNotifications, setYapeNotifications] = useState<
     YapeNotification[]
   >([]);
+  const [bottleDeposits, setBottleDeposits] = useState<BottleDeposit[]>([]);
   const [latestYapeAlert, setLatestYapeAlert] =
     useState<YapeNotification | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -343,6 +387,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       debtors,
       debtorEntries,
       yapeNotifications: yapeNotifications.slice(0, 40),
+      bottleDeposits: bottleDeposits.slice(0, 120),
       savedAt: new Date().toISOString(),
     });
   }, [
@@ -355,6 +400,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     debtors,
     debtorEntries,
     yapeNotifications,
+    bottleDeposits,
   ]);
 
   const loadStoreForUser = useCallback(
@@ -373,6 +419,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setDebtors([]);
         setDebtorEntries([]);
         setYapeNotifications([]);
+        setBottleDeposits([]);
         setLatestYapeAlert(null);
         setError(null);
         setLoading(false);
@@ -392,6 +439,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         );
         setYapeNotifications((prev) =>
           prev.length > 0 ? prev : cached.yapeNotifications ?? []
+        );
+        setBottleDeposits((prev) =>
+          prev.length > 0 ? prev : cached.bottleDeposits ?? []
         );
         setLoading(false);
       }
@@ -434,8 +484,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const activeStore = rawStore as Store;
         const activeRole = membership.role as StoreMember["role"];
 
-        const [catRes, prodRes, salesRes, debtorsRes, entriesRes, yapeRes] =
-          await Promise.all([
+        const [
+          catRes,
+          prodRes,
+          salesRes,
+          debtorsRes,
+          entriesRes,
+          yapeRes,
+          depositsRes,
+        ] = await Promise.all([
             supabase
               .from("categories")
               .select("*")
@@ -470,6 +527,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               .eq("store_id", activeStore.id)
               .order("received_at", { ascending: false })
               .limit(40),
+            supabase
+              .from("bottle_deposits")
+              .select("*")
+              .eq("store_id", activeStore.id)
+              .order("created_at", { ascending: false })
+              .limit(120),
           ]);
 
         if (catRes.error) throw catRes.error;
@@ -512,6 +575,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             sortYapeDesc(
               (yapeRes.data ?? []).map((row) =>
                 normalizeYapeRow(row as Record<string, unknown>)
+              )
+            )
+          );
+        }
+        if (!depositsRes.error) {
+          setBottleDeposits(
+            sortBottleDepositsDesc(
+              (depositsRes.data ?? []).map((row) =>
+                normalizeBottleDepositRow(row as Record<string, unknown>)
               )
             )
           );
@@ -766,6 +838,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           }
         }
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "bottle_deposits",
+          filter: `store_id=eq.${store.id}`,
+        },
+        (payload) => {
+          if (payload.eventType === "DELETE") {
+            const oldId = (payload.old as { id?: string })?.id;
+            if (oldId) {
+              setBottleDeposits((prev) => prev.filter((b) => b.id !== oldId));
+            }
+            return;
+          }
+          if (payload.new && typeof payload.new === "object") {
+            const incoming = normalizeBottleDepositRow(
+              payload.new as Record<string, unknown>
+            );
+            setBottleDeposits((prev) => {
+              const exists = prev.some((b) => b.id === incoming.id);
+              const next = exists
+                ? prev.map((b) => (b.id === incoming.id ? incoming : b))
+                : [incoming, ...prev];
+              return sortBottleDepositsDesc(next).slice(0, 120);
+            });
+          }
+        }
+      )
       .subscribe();
 
     return () => {
@@ -873,6 +975,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 ? Math.max(0, roundMoney(Number(input.stock)))
                 : null,
             expiration_date: input.expiration_date?.trim() || null,
+            bottle_deposit:
+              input.bottle_deposit !== undefined &&
+              input.bottle_deposit !== null &&
+              Number(input.bottle_deposit) > 0
+                ? roundMoney(Number(input.bottle_deposit))
+                : null,
           })
           .select("*")
           .single();
@@ -931,6 +1039,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               ? Math.max(0, roundMoney(Number(input.stock)))
               : null,
           expiration_date: input.expiration_date?.trim() || null,
+          bottle_deposit:
+            input.bottle_deposit !== undefined &&
+            input.bottle_deposit !== null &&
+            Number(input.bottle_deposit) > 0
+              ? roundMoney(Number(input.bottle_deposit))
+              : null,
         };
       });
 
@@ -996,6 +1110,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             expiration_date:
               input.expiration_date !== undefined
                 ? input.expiration_date?.trim() || null
+                : undefined,
+            bottle_deposit:
+              input.bottle_deposit !== undefined
+                ? input.bottle_deposit !== null &&
+                  Number(input.bottle_deposit) > 0
+                  ? roundMoney(Number(input.bottle_deposit))
+                  : null
                 : undefined,
           })
           .eq("id", id)
@@ -1275,6 +1396,55 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           );
         } catch {
           // No bloqueamos el registro de la venta si falla el descuento de stock
+        }
+      }
+
+      // Registrar automáticamente garantías de envases retornables sin botella
+      const depositItems = input.items.filter(
+        (it) =>
+          it.bottleDepositUnit &&
+          it.bottleDepositUnit > 0 &&
+          it.missingBottles &&
+          it.missingBottles > 0
+      );
+
+      if (depositItems.length > 0) {
+        try {
+          const supabase = createClient();
+          const depositRows = depositItems.map((it) => ({
+            store_id: store.id,
+            sale_id: createdSale.id,
+            product_id: it.productId !== "custom" ? it.productId : null,
+            customer_name:
+              targetDebtor?.name ||
+              input.customer_name?.trim() ||
+              "Cliente mostrador",
+            product_name: it.name,
+            quantity: it.missingBottles!,
+            returned_quantity: 0,
+            deposit_per_bottle: roundMoney(it.bottleDepositUnit!),
+            status: "pending",
+            notes: input.notes?.trim() || null,
+          }));
+
+          const { data: insertedDeposits } = await supabase
+            .from("bottle_deposits")
+            .insert(depositRows)
+            .select("*");
+
+          if (insertedDeposits && insertedDeposits.length > 0) {
+            const normalized = insertedDeposits.map((r) =>
+              normalizeBottleDepositRow(r as Record<string, unknown>)
+            );
+            setBottleDeposits((prev) =>
+              sortBottleDepositsDesc([
+                ...normalized,
+                ...prev.filter((p) => !normalized.some((n) => n.id === p.id)),
+              ]).slice(0, 120)
+            );
+          }
+        } catch {
+          // No bloqueamos la venta si falla el registro secundario de envases
         }
       }
 
@@ -1925,6 +2095,109 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return nextToken;
   }, [store]);
 
+  const createBottleDeposit = useCallback(
+    async (input: {
+      customer_name?: string;
+      product_name: string;
+      quantity: number;
+      deposit_per_bottle: number;
+      notes?: string;
+    }): Promise<BottleDeposit> => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      const cleanProduct = input.product_name.trim() || "Envase retornable";
+      const safeQty = Math.max(1, Math.round(input.quantity));
+      const safeDeposit = roundMoney(input.deposit_per_bottle);
+      if (!Number.isFinite(safeDeposit) || safeDeposit <= 0) {
+        throw new Error(
+          "Escribe un monto de garantía válido (ej. S/ 1 o S/ 2)."
+        );
+      }
+
+      const created = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: err } = await supabase
+          .from("bottle_deposits")
+          .insert({
+            store_id: store.id,
+            customer_name: input.customer_name?.trim() || "Cliente mostrador",
+            product_name: cleanProduct,
+            quantity: safeQty,
+            returned_quantity: 0,
+            deposit_per_bottle: safeDeposit,
+            status: "pending",
+            notes: input.notes?.trim() || null,
+          })
+          .select("*")
+          .single();
+        if (err) throw new Error(err.message);
+        return normalizeBottleDepositRow(data as Record<string, unknown>);
+      });
+
+      setBottleDeposits((prev) =>
+        sortBottleDepositsDesc([
+          created,
+          ...prev.filter((b) => b.id !== created.id),
+        ]).slice(0, 120)
+      );
+      return created;
+    },
+    [store]
+  );
+
+  const returnBottleDeposit = useCallback(
+    async (id: string, qtyToReturn: number): Promise<BottleDeposit> => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      const current = bottleDeposits.find((b) => b.id === id);
+      if (!current) throw new Error("Registro de envase no encontrado.");
+
+      const nextReturned = Math.min(
+        current.quantity,
+        current.returned_quantity + Math.max(1, Math.round(qtyToReturn))
+      );
+      const isDone = nextReturned >= current.quantity;
+
+      const updated = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: err } = await supabase
+          .from("bottle_deposits")
+          .update({
+            returned_quantity: nextReturned,
+            status: isDone ? "returned" : "pending",
+            returned_at: isDone ? new Date().toISOString() : null,
+          })
+          .eq("id", id)
+          .eq("store_id", store.id)
+          .select("*")
+          .single();
+        if (err) throw new Error(err.message);
+        return normalizeBottleDepositRow(data as Record<string, unknown>);
+      });
+
+      setBottleDeposits((prev) =>
+        prev.map((b) => (b.id === id ? updated : b))
+      );
+      return updated;
+    },
+    [store, bottleDeposits]
+  );
+
+  const deleteBottleDeposit = useCallback(
+    async (id: string) => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { error: err } = await supabase
+          .from("bottle_deposits")
+          .delete()
+          .eq("id", id)
+          .eq("store_id", store.id);
+        if (err) throw new Error(err.message);
+      });
+      setBottleDeposits((prev) => prev.filter((b) => b.id !== id));
+    },
+    [store]
+  );
+
   const signOut = useCallback(async () => {
     if (!configured) return;
     const supabase = createClient();
@@ -1939,6 +2212,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setDebtors([]);
     setDebtorEntries([]);
     setYapeNotifications([]);
+    setBottleDeposits([]);
     setLatestYapeAlert(null);
   }, [configured]);
 
@@ -1957,6 +2231,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       debtors,
       debtorEntries,
       yapeNotifications,
+      bottleDeposits,
+      createBottleDeposit,
+      returnBottleDeposit,
+      deleteBottleDeposit,
       latestYapeAlert,
       dismissYapeAlert,
       sendTestYapeNotification,
@@ -2006,6 +2284,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       debtors,
       debtorEntries,
       yapeNotifications,
+      bottleDeposits,
+      createBottleDeposit,
+      returnBottleDeposit,
+      deleteBottleDeposit,
       latestYapeAlert,
       dismissYapeAlert,
       sendTestYapeNotification,

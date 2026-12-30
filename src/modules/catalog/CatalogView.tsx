@@ -14,6 +14,7 @@ import {
   Package,
   Pencil,
   Plus,
+  Recycle,
   Scale,
   ScanBarcode,
   Search,
@@ -649,6 +650,13 @@ export function CatalogView({ onGoToCart }: CatalogViewProps) {
                                 <ScanBarcode className="h-3 w-3" />
                               </span>
                             )}
+                            {product.bottle_deposit &&
+                              product.bottle_deposit > 0 && (
+                                <span className="tabular-nums inline-flex items-center gap-1 rounded-md bg-sky-100 px-2 py-0.5 text-[11px] font-extrabold text-sky-900 dark:bg-sky-950/70 dark:text-sky-300">
+                                  <Recycle className="h-3 w-3" />
+                                  Envase {formatSoles(product.bottle_deposit)}
+                                </span>
+                              )}
                             {stockStatus && (
                               <span
                                 className={`tabular-nums inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-extrabold ${

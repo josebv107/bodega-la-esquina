@@ -55,6 +55,7 @@ export interface Product {
   barcode: string | null;
   stock: number | null;
   expiration_date: string | null;
+  bottle_deposit: number | null;
   image_url: string | null;
   is_active: boolean;
   created_at: string;
@@ -73,6 +74,7 @@ export interface ProductInput {
   barcode?: string | null;
   stock?: number | null;
   expiration_date?: string | null;
+  bottle_deposit?: number | null;
 }
 
 export interface CartItem {
@@ -84,6 +86,8 @@ export interface CartItem {
   quantity: number;
   unitPrice: number;
   grams?: number;
+  bottleDepositUnit?: number;
+  missingBottles?: number;
   detailLabel: string;
   originalSubtotal?: number;
   subtotal: number;
@@ -148,4 +152,20 @@ export interface YapeNotification {
   raw_text: string;
   source: "webhook" | "test" | "manual";
   received_at: string;
+}
+
+export interface BottleDeposit {
+  id: string;
+  store_id: string;
+  sale_id: string | null;
+  product_id: string | null;
+  customer_name: string;
+  product_name: string;
+  quantity: number;
+  returned_quantity: number;
+  deposit_per_bottle: number;
+  status: "pending" | "returned";
+  notes: string | null;
+  created_at: string;
+  returned_at: string | null;
 }

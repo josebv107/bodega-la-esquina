@@ -50,3 +50,13 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Evita la doble "X" nativa de Chrome/Safari cuando usamos nuestro propio botón de borrar */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-results-button,
+input[type="search"]::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}

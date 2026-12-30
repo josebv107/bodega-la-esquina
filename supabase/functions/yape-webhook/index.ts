@@ -41,7 +41,11 @@ function parseYapeNotification(
 
   // 1. Monto en soles
   let amount: number | null = null;
-  if (explicitAmount !== undefined && explicitAmount !== null && String(explicitAmount).trim() !== "") {
+  if (
+    explicitAmount !== undefined &&
+    explicitAmount !== null &&
+    String(explicitAmount).trim() !== ""
+  ) {
     amount = parseAmountNumber(String(explicitAmount).replace(/s\/\.?/gi, ""));
   }
 
@@ -122,41 +126,50 @@ Deno.serve(async (req: Request) => {
     return new Response("ok", { headers: corsHeaders });
   }
 
-  if (req.method === "GET") {
-    return jsonResponse({ ok: true, service: "yape-webhook" }, 200);
-  }
-
-  if (req.method !== "POST") {
+  if (req.method !== "GET" && req.method !== "POST") {
     return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
   }
 
   try {
     const url = new URL(req.url);
-    const contentType = req.headers.get("content-type") || "";
-    const rawBody = await req.text();
+
+    // Health check simple cuando GET no trae token ni texto
+    if (
+      req.method === "GET" &&
+      !url.searchParams.get("token") &&
+      !url.searchParams.get("text")
+    ) {
+      return jsonResponse({ ok: true, service: "yape-webhook" }, 200);
+    }
 
     let bodyObj: Record<string, unknown> = {};
-    if (contentType.includes("application/json")) {
-      try {
-        bodyObj = JSON.parse(rawBody || "{}");
-      } catch {
-        bodyObj = { text: rawBody };
-      }
-    } else if (contentType.includes("application/x-www-form-urlencoded")) {
-      const params = new URLSearchParams(rawBody);
-      params.forEach((v, k) => {
-        bodyObj[k] = v;
-      });
-    } else if (rawBody.trim()) {
-      try {
-        const parsed = JSON.parse(rawBody);
-        if (parsed && typeof parsed === "object") {
-          bodyObj = parsed as Record<string, unknown>;
-        } else {
+    let rawBody = "";
+
+    if (req.method === "POST") {
+      const contentType = req.headers.get("content-type") || "";
+      rawBody = await req.text();
+      if (contentType.includes("application/json")) {
+        try {
+          bodyObj = JSON.parse(rawBody || "{}");
+        } catch {
           bodyObj = { text: rawBody };
         }
-      } catch {
-        bodyObj = { text: rawBody };
+      } else if (contentType.includes("application/x-www-form-urlencoded")) {
+        const params = new URLSearchParams(rawBody);
+        params.forEach((v, k) => {
+          bodyObj[k] = v;
+        });
+      } else if (rawBody.trim()) {
+        try {
+          const parsed = JSON.parse(rawBody);
+          if (parsed && typeof parsed === "object") {
+            bodyObj = parsed as Record<string, unknown>;
+          } else {
+            bodyObj = { text: rawBody };
+          }
+        } catch {
+          bodyObj = { text: rawBody };
+        }
       }
     }
 
@@ -195,11 +208,23 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ ok: false, error: "Store token not found" }, 404);
     }
 
+    const queryTitle = url.searchParams.get("title") ?? "";
+    const queryText =
+      url.searchParams.get("text") ??
+      url.searchParams.get("msg") ??
+      url.searchParams.get("mensaje") ??
+      "";
+    const queryAmount = url.searchParams.get("amount") ?? undefined;
+    const querySender = url.searchParams.get("sender") ?? undefined;
+
     const combinedText = [
+      queryTitle,
+      queryText,
       bodyObj.title,
       bodyObj.bigText,
       bodyObj.text,
       bodyObj.message,
+      bodyObj.mensaje,
       bodyObj.body,
       bodyObj.content,
     ]
@@ -208,8 +233,8 @@ Deno.serve(async (req: Request) => {
 
     const parsed = parseYapeNotification(
       combinedText || rawBody,
-      bodyObj.amount,
-      bodyObj.sender ?? bodyObj.sender_name
+      queryAmount ?? bodyObj.amount,
+      querySender ?? bodyObj.sender ?? bodyObj.sender_name
     );
 
     if (parsed.amount === null) {
@@ -223,9 +248,10 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    const sourceParam = url.searchParams.get("source") ?? bodyObj.source;
     const sourceVal =
-      bodyObj.source === "test" || bodyObj.source === "manual"
-        ? bodyObj.source
+      sourceParam === "test" || sourceParam === "manual"
+        ? sourceParam
         : "webhook";
 
     const { data: inserted, error: insertErr } = await supabase
@@ -235,7 +261,8 @@ Deno.serve(async (req: Request) => {
         sender_name: parsed.senderName,
         amount: parsed.amount,
         security_code: parsed.securityCode,
-        raw_text: parsed.rawText || `Pago recibido S/ ${parsed.amount.toFixed(2)}`,
+        raw_text:
+          parsed.rawText || `Pago recibido S/ ${parsed.amount.toFixed(2)}`,
         source: sourceVal,
       })
       .select("id, amount, sender_name, security_code, received_at")

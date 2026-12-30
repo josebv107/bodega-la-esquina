@@ -13,6 +13,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  Recycle,
   RotateCw,
   Scale,
   ScanBarcode,
@@ -571,6 +572,14 @@ export function BarcodeScannerModal({
                         {matchedProduct.brand_or_note}
                       </p>
                     )}
+                    {matchedProduct.bottle_deposit &&
+                      matchedProduct.bottle_deposit > 0 && (
+                        <p className="mt-1 inline-flex items-center gap-1 rounded-lg bg-sky-100 px-2 py-0.5 text-xs font-extrabold text-sky-900 dark:bg-sky-950/70 dark:text-sky-300">
+                          <Recycle className="h-3.5 w-3.5" />
+                          Retornable · Sin envase +
+                          {formatSoles(matchedProduct.bottle_deposit)}
+                        </p>
+                      )}
                   </div>
 
                   <div className="shrink-0 rounded-2xl bg-teal-50 px-3.5 py-2 text-right dark:bg-teal-950/70">

@@ -11,6 +11,7 @@ import {
   Layers,
   Loader2,
   Plus,
+  Recycle,
   ScanBarcode,
   Sparkles,
   Tag,
@@ -162,6 +163,11 @@ export function ProductFormModal({
   );
   const [expirationDate, setExpirationDate] = useState(
     product?.expiration_date ?? ""
+  );
+  const [bottleDepositText, setBottleDepositText] = useState(
+    product && product.bottle_deposit && product.bottle_deposit > 0
+      ? String(product.bottle_deposit)
+      : ""
   );
 
   const [tierRows, setTierRows] = useState<EditableTierRow[]>(() =>
@@ -352,6 +358,17 @@ export function ProductFormModal({
       return;
     }
 
+    const parsedDeposit = bottleDepositText.trim()
+      ? parseSolesInput(bottleDepositText)
+      : null;
+    if (
+      parsedDeposit !== null &&
+      (!Number.isFinite(parsedDeposit) || parsedDeposit < 0)
+    ) {
+      setError("El monto de garantía del envase no es válido (ej. 1 o 2).");
+      return;
+    }
+
     const parsedTiers: PriceTier[] = [];
     for (const row of tierRows) {
       const cleanLabel = row.label.trim();
@@ -385,6 +402,8 @@ export function ProductFormModal({
           barcode: cleanBarcode(barcode) || null,
           stock: parsedStock,
           expiration_date: expirationDate.trim() || null,
+          bottle_deposit:
+            parsedDeposit && parsedDeposit > 0 ? parsedDeposit : null,
         },
         product?.id
       );
@@ -398,6 +417,7 @@ export function ProductFormModal({
         setPriceText("");
         setStockText("");
         setExpirationDate("");
+        setBottleDepositText("");
         setTierRows([]);
         setShowTiersSection(false);
         setBarcode("");
@@ -482,6 +502,9 @@ export function ProductFormModal({
       }
 
       const finalName = buildVariantFinalName(row.flavor);
+      const parsedCommonDeposit = bottleDepositText.trim()
+        ? parseSolesInput(bottleDepositText)
+        : null;
       inputs.push({
         name: finalName,
         brand_or_note: brandOrNote.trim() || null,
@@ -493,6 +516,12 @@ export function ProductFormModal({
         barcode: rowCode || null,
         stock: parsedStock,
         expiration_date: row.expirationDate.trim() || null,
+        bottle_deposit:
+          parsedCommonDeposit &&
+          Number.isFinite(parsedCommonDeposit) &&
+          parsedCommonDeposit > 0
+            ? parsedCommonDeposit
+            : null,
       });
     }
 
@@ -1223,6 +1252,56 @@ export function ProductFormModal({
               </div>
             </>
           )}
+
+          {/* Envase retornable / Garantía de botella */}
+          <div className="rounded-2xl border border-sky-200 bg-sky-50/55 p-3.5 dark:border-sky-800/60 dark:bg-sky-950/30">
+            <div className="flex items-center gap-1.5">
+              <Recycle className="h-4 w-4 text-sky-700 dark:text-sky-400" />
+              <span className="text-xs font-extrabold text-sky-950 dark:text-sky-200">
+                ¿Lleva envase retornable? (Garantía si no trae botella)
+              </span>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {[
+                { label: "No", value: "" },
+                { label: "S/ 1.00 (Vidrio chico)", value: "1" },
+                { label: "S/ 2.00 (1 L / 2 L)", value: "2" },
+              ].map((opt) => {
+                const active =
+                  (opt.value === "" && !bottleDepositText.trim()) ||
+                  (opt.value !== "" &&
+                    parseSolesInput(bottleDepositText) === Number(opt.value));
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => setBottleDepositText(opt.value)}
+                    className={`rounded-xl border px-2.5 py-1.5 text-xs font-extrabold transition ${
+                      active
+                        ? "border-sky-700 bg-sky-700 text-white dark:border-sky-500 dark:bg-sky-600"
+                        : "border-sky-200 bg-white text-sky-900 hover:bg-sky-100 dark:border-sky-800 dark:bg-[#131C24] dark:text-sky-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+              <div className="relative w-24">
+                <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[11px] font-extrabold text-zinc-500 dark:text-slate-400">
+                  S/
+                </span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  aria-label="Otro monto de garantía de envase"
+                  value={bottleDepositText}
+                  onChange={(e) => setBottleDepositText(e.target.value)}
+                  placeholder="Otro"
+                  className="tabular-nums w-full rounded-xl border border-sky-200 bg-white py-1.5 pr-2 pl-6 text-xs font-extrabold text-zinc-900 focus:border-sky-600 focus:outline-none dark:border-sky-800 dark:bg-[#131C24] dark:text-slate-100"
+                />
+              </div>
+            </div>
+          </div>
 
           {/* Nota adicional */}
           <div>
