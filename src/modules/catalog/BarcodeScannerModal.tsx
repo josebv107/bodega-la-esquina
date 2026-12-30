@@ -27,6 +27,8 @@ import {
   calculateWeightPrice,
   formatSoles,
   getEffectivePricePerKg,
+  getExpirationStatus,
+  getStockStatus,
   matchesProductQuery,
 } from "@/lib/pricing";
 import {
@@ -66,7 +68,8 @@ export function BarcodeScannerModal({
   onOpenWeightCalculator,
   onGoToCart,
 }: BarcodeScannerModalProps) {
-  const { products, categories, assignProductBarcode } = useStore();
+  const { products, categories, assignProductBarcode, updateProductStock } =
+    useStore();
   const {
     items: cartItems,
     itemCount,
@@ -87,7 +90,9 @@ export function BarcodeScannerModal({
   const [torchOn, setTorchOn] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [scanFlash, setScanFlash] = useState(false);
+  const [lockingCode, setLockingCode] = useState<string | null>(null);
   const [decodingPhoto, setDecodingPhoto] = useState(false);
+  const [updatingStock, setUpdatingStock] = useState(false);
 
   const [scannedCode, setScannedCode] = useState<string>("");
   const [manualCode, setManualCode] = useState("");
@@ -140,8 +145,12 @@ export function BarcodeScannerModal({
 
     const ctrl = startCameraScanner({
       video: videoEl,
-      onDetected: (code) => handleCodeDetectedRef.current(code),
+      onDetected: (code) => {
+        setLockingCode(null);
+        handleCodeDetectedRef.current(code);
+      },
       onError: (msg) => setCameraError(msg),
+      onCandidateProgress: (cand) => setLockingCode(cand),
       onReady: ({ hasTorch: torchAvailable }) => {
         setCameraReady(true);
         setHasTorch(torchAvailable);
@@ -248,10 +257,27 @@ export function BarcodeScannerModal({
     setActionNotice(`Sumado al pedido: ${tier.label} (${formatSoles(tier.price)})`);
   }
 
+  async function handleQuickStockStep(product: Product, delta: number) {
+    if (product.stock === null || updatingStock) return;
+    setUpdatingStock(true);
+    try {
+      const next = Math.max(0, product.stock + delta);
+      await updateProductStock(product.id, next);
+    } finally {
+      setUpdatingStock(false);
+    }
+  }
+
   const perKg =
     matchedProduct && matchedProduct.sale_type === "weight"
       ? getEffectivePricePerKg(matchedProduct)
       : null;
+  const matchedStock = matchedProduct
+    ? getStockStatus(matchedProduct.stock, matchedProduct.sale_type)
+    : null;
+  const matchedExp = matchedProduct
+    ? getExpirationStatus(matchedProduct.expiration_date)
+    : null;
 
   return (
     <div
@@ -364,13 +390,19 @@ export function BarcodeScannerModal({
                 className={`relative h-28 w-full max-w-[290px] rounded-2xl border-2 transition-all duration-200 ${
                   scanFlash
                     ? "scale-[1.03] border-emerald-400 bg-emerald-400/20 shadow-[0_0_28px_rgba(52,211,153,0.65)]"
-                    : "border-white/80 bg-black/10"
+                    : lockingCode
+                      ? "border-amber-400 bg-amber-400/15 shadow-[0_0_20px_rgba(251,191,36,0.4)]"
+                      : "border-white/80 bg-black/10"
                 }`}
               >
                 {/* Línea guía central */}
                 <div
                   className={`absolute top-1/2 right-3 left-3 h-0.5 -translate-y-1/2 rounded-full ${
-                    scanFlash ? "bg-emerald-300" : "bg-teal-400/85"
+                    scanFlash
+                      ? "bg-emerald-300"
+                      : lockingCode
+                        ? "bg-amber-300"
+                        : "bg-teal-400/85"
                   }`}
                 />
               </div>
@@ -378,9 +410,11 @@ export function BarcodeScannerModal({
               <span className="mt-2.5 rounded-full bg-black/60 px-3 py-1 text-[11px] font-bold text-white/95 backdrop-blur-xs">
                 {!cameraReady
                   ? "Abriendo cámara..."
-                  : scannedCode
-                    ? "Apunta a otro producto para consultar su precio"
-                    : "Centra las barras del paquete en el recuadro"}
+                  : lockingCode
+                    ? "Confirmando código... mantén firme un instante"
+                    : scannedCode
+                      ? "Apunta a otro producto para consultar su precio"
+                      : "Centra las barras del paquete en el recuadro"}
               </span>
             </div>
           )}
@@ -548,6 +582,63 @@ export function BarcodeScannerModal({
                     </div>
                   </div>
                 </div>
+
+                {/* Stock y Fecha de vencimiento */}
+                {(matchedStock || matchedExp) && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FAFAF7] px-3 py-2 dark:bg-[#1A2631]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {matchedStock && (
+                        <span
+                          className={`tabular-nums rounded-md px-2 py-0.5 text-xs font-extrabold ${
+                            matchedStock.status === "out"
+                              ? "bg-red-100 text-red-800 dark:bg-red-950/70 dark:text-red-300"
+                              : matchedStock.status === "low"
+                                ? "bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300"
+                                : "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-300"
+                          }`}
+                        >
+                          {matchedStock.label}
+                        </span>
+                      )}
+                      {matchedExp && (
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-xs font-extrabold ${
+                            matchedExp.status === "expired"
+                              ? "bg-red-100 text-red-800 dark:bg-red-950/70 dark:text-red-300"
+                              : matchedExp.status === "soon"
+                                ? "bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300"
+                                : "bg-zinc-200/80 text-zinc-700 dark:bg-slate-800 dark:text-slate-300"
+                          }`}
+                        >
+                          {matchedExp.label}
+                        </span>
+                      )}
+                    </div>
+
+                    {matchedStock && matchedProduct.sale_type !== "weight" && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={updatingStock || (matchedProduct.stock ?? 0) <= 0}
+                          onClick={() => void handleQuickStockStep(matchedProduct, -1)}
+                          aria-label="Restar stock"
+                          className="rounded-lg border border-zinc-300 bg-white px-2 py-0.5 text-xs font-black text-zinc-700 disabled:opacity-40 dark:border-[#2B3B4B] dark:bg-[#131C24] dark:text-slate-200"
+                        >
+                          −1
+                        </button>
+                        <button
+                          type="button"
+                          disabled={updatingStock}
+                          onClick={() => void handleQuickStockStep(matchedProduct, 1)}
+                          aria-label="Sumar stock"
+                          className="rounded-lg border border-zinc-300 bg-white px-2 py-0.5 text-xs font-black text-zinc-700 disabled:opacity-40 dark:border-[#2B3B4B] dark:bg-[#131C24] dark:text-slate-200"
+                        >
+                          +1
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Referencia rápida si es producto a granel */}
                 {matchedProduct.sale_type === "weight" && perKg !== null && (

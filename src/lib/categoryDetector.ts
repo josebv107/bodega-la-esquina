@@ -6,7 +6,236 @@ import {
 } from "./pricing";
 import type { Category, DisplayUnit, Product, ProductInput } from "@/types/database";
 
+/**
+ * Ordenado por especificidad del tipo de producto para que palabras de sabor
+ * ("Fresa", "Durazno", "Paté") no ganen sobre el producto real ("Galleta", "Comida Perro").
+ */
 const CATEGORY_KEYWORDS: { categoryMatch: string[]; keywords: string[] }[] = [
+  {
+    categoryMatch: ["mascota"],
+    keywords: [
+      "comida perro",
+      "comida gato",
+      "ricocan",
+      "ricocat",
+      "mimaskot",
+      "super cat",
+      "supercat",
+      "dog chow",
+      "cat chow",
+      "canbo",
+      "pedigree",
+      "whiskas",
+      "shampoo perro",
+      "arena gato",
+      "alpiste",
+      "babycan",
+    ],
+  },
+  {
+    categoryMatch: ["cuidado", "personal", "higiene"],
+    keywords: [
+      "toalla higienica",
+      "toallas higienicas",
+      "nosotras",
+      "kotex",
+      "ladysoft",
+      "desodorante",
+      "rexona",
+      "nivea",
+      "axe",
+      "old spice",
+      "shampoo",
+      "acondicionador",
+      "pantene",
+      "sedal",
+      "h&s",
+      "jabon heno",
+      "heno de pravia",
+      "camay",
+      "palmolive",
+      "protex",
+      "moncler",
+      "pasta dental",
+      "colgate",
+      "kolynos",
+      "dento",
+      "cepillo dental",
+      "prestobarba",
+      "gillette",
+      "panal",
+      "huggies",
+      "pampers",
+      "toallitas",
+      "talco",
+    ],
+  },
+  {
+    categoryMatch: ["panaderia"],
+    keywords: [
+      "pan",
+      "pan frances",
+      "pan yema",
+      "pan molde",
+      "paneton",
+      "bimbo",
+      "bimbolete",
+      "tostada",
+      "tostadas",
+      "bizcocho",
+      "bizcochos",
+      "chancay",
+      "rosca",
+      "roscas",
+      "queque",
+      "keke",
+      "alfajor",
+      "pyens",
+    ],
+  },
+  {
+    categoryMatch: ["golosina"],
+    keywords: [
+      "galleta",
+      "galletas",
+      "casino",
+      "margarita",
+      "chocobum",
+      "gansito",
+      "grageas",
+      "chinchin",
+      "soda",
+      "oreo",
+      "morochas",
+      "ritz",
+      "charada",
+      "rellenita",
+      "chocolate",
+      "sublime",
+      "princesa",
+      "triangulo",
+      "cusco",
+      "cua cua",
+      "dona pepa",
+      "caramelo",
+      "chupetin",
+      "gomita",
+      "chicle",
+      "trident",
+      "alls",
+      "helado",
+      "pezi",
+      "peziduri",
+      "chizito",
+      "piqueo",
+      "papitas",
+      "lays",
+      "doritos",
+      "cheetos",
+      "cuates",
+      "snack",
+      "wafer",
+    ],
+  },
+  {
+    categoryMatch: ["abarrote"],
+    keywords: [
+      "arroz",
+      "azucar",
+      "aceite",
+      "primor",
+      "cil",
+      "cocinero",
+      "buen cheff",
+      "fideo",
+      "tallarin",
+      "don vittorio",
+      "molitalia",
+      "lavaggi",
+      "atun",
+      "florida",
+      "campomar",
+      "fanny",
+      "sardina",
+      "grated",
+      "sal",
+      "emsal",
+      "harina",
+      "blanca flor",
+      "nicolini",
+      "avena",
+      "quaker",
+      "3 ositos",
+      "menestra",
+      "lenteja",
+      "frejol",
+      "frijol",
+      "arveja",
+      "alverja",
+      "pallares",
+      "garbanzo",
+      "maiz",
+      "popcorn",
+      "cancha",
+      "gelatina",
+      "umsha",
+      "universal",
+      "mazamorra",
+      "flan",
+      "cafe",
+      "nescafe",
+      "kirikiri",
+      "altomayo",
+      "manzanilla",
+      "anis",
+      "sibarita",
+      "ajinomoto",
+      "dona gusta",
+      "mayonesa",
+      "alacena",
+      "ketchup",
+      "mostaza",
+      "vinagre",
+      "sillao",
+      "aconcagua",
+      "conserva",
+    ],
+  },
+  {
+    categoryMatch: ["embutido", "lacteo"],
+    keywords: [
+      "leche",
+      "evaporada",
+      "yogurt",
+      "yogur",
+      "queso",
+      "jamon",
+      "jamonada",
+      "mortadela",
+      "mortadella",
+      "hot dog",
+      "hotdog",
+      "salchicha",
+      "chorizo",
+      "tocino",
+      "razzeto",
+      "razetto",
+      "san fernando",
+      "braedt",
+      "suiza",
+      "otto kunz",
+      "mantequilla",
+      "margarina",
+      "manty",
+      "sello de oro",
+      "laive",
+      "aceituna",
+      "aceitunas",
+      "huevo",
+      "huevos",
+      "calera",
+    ],
+  },
   {
     categoryMatch: ["bebida"],
     keywords: [
@@ -34,6 +263,7 @@ const CATEGORY_KEYWORDS: { categoryMatch: string[]; keywords: string[] }[] = [
       "sporade",
       "gatorade",
       "powerade",
+      "flashlyte",
       "red bull",
       "monster",
       "jugo",
@@ -41,6 +271,8 @@ const CATEGORY_KEYWORDS: { categoryMatch: string[]; keywords: string[] }[] = [
       "pulp",
       "cifrut",
       "tampico",
+      "liber",
+      "aruba",
       "nectar",
       "cerveza",
       "pilsen",
@@ -49,6 +281,55 @@ const CATEGORY_KEYWORDS: { categoryMatch: string[]; keywords: string[] }[] = [
       "rehidratante",
       "energizante",
       "free tea",
+    ],
+  },
+  {
+    categoryMatch: ["limpieza"],
+    keywords: [
+      "detergente",
+      "bolivar",
+      "ariel",
+      "opal",
+      "ace",
+      "marsella",
+      "patito",
+      "trome",
+      "magia blanca",
+      "suavitel",
+      "vanish",
+      "enjuague",
+      "enjuagues",
+      "suavizante",
+      "downy",
+      "lejia",
+      "clorox",
+      "liguria",
+      "sapolio",
+      "matamoscas",
+      "insecticida",
+      "espiral",
+      "raid",
+      "jabon ropa",
+      "lavavajilla",
+      "ayudin",
+      "poett",
+      "desinfectante",
+      "pino",
+      "papel higienico",
+      "papel elite",
+      "papel paracas",
+      "papel suave",
+      "papel noble",
+      "servilleta",
+      "trapo",
+      "esponja",
+      "scotch",
+      "scoth",
+      "escoba",
+      "recogedor",
+      "bolsa basura",
+      "anil",
+      "munequita",
     ],
   },
   {
@@ -94,219 +375,21 @@ const CATEGORY_KEYWORDS: { categoryMatch: string[]; keywords: string[] }[] = [
       "perejil",
       "espinaca",
       "kion",
-    ],
-  },
-  {
-    categoryMatch: ["limpieza"],
-    keywords: [
-      "detergente",
-      "bolivar",
-      "ariel",
-      "opal",
-      "ace",
-      "marsella",
-      "patito",
-      "magia blanca",
-      "suavitel",
-      "enjuague",
-      "suavizante",
-      "downy",
-      "amor",
-      "lejia",
-      "clorox",
-      "liguria",
-      "sapolio",
-      "matamoscas",
-      "insecticida",
-      "raid",
-      "jabon",
-      "lavavajilla",
-      "ayudin",
-      "poett",
-      "desinfectante",
-      "pino",
-      "papel",
-      "higienico",
-      "elite",
-      "suave",
-      "noble",
-      "paracas",
-      "servilleta",
-      "toalla",
-      "trapo",
-      "esponja",
-      "scotch",
-      "scoth",
-      "escoba",
-      "recogedor",
-      "bolsa basura",
-      "shampoo",
-      "pasta dental",
-      "colgate",
-      "kolynos",
-      "desodorante",
-    ],
-  },
-  {
-    categoryMatch: ["embutido", "lacteo"],
-    keywords: [
-      "leche",
-      "evaporada",
-      "yogurt",
-      "yogur",
-      "queso",
-      "jamon",
-      "jamonada",
-      "mortadela",
-      "hot dog",
-      "hotdog",
-      "salchicha",
-      "chorizo",
-      "tocino",
-      "pate",
-      "razzeto",
-      "razetto",
-      "nino",
-      "san fernando",
-      "braedt",
-      "suiza",
-      "otto kunz",
-      "mantequilla",
-      "margarina",
-      "manty",
-      "sello de oro",
-      "laive",
-      "aceituna",
-      "huevo",
-      "calera",
-    ],
-  },
-  {
-    categoryMatch: ["golosina"],
-    keywords: [
-      "galleta",
-      "soda",
-      "oreo",
-      "casino",
-      "morochas",
-      "ritz",
-      "charada",
-      "rellenita",
-      "chocolate",
-      "sublime",
-      "princesa",
-      "triangulo",
-      "cusco",
-      "cua cua",
-      "doña pepa",
-      "dona pepa",
-      "caramelo",
-      "chupetin",
-      "gomita",
-      "chicle",
-      "trident",
-      "alls",
-      "helado",
-      "pezi",
-      "peziduri",
-      "donofrio",
-      "chizito",
-      "piqueo",
-      "papitas",
-      "lays",
-      "doritos",
-      "cheetos",
-      "cuates",
+      "pecana",
       "mani",
-      "snack",
-      "wafer",
-    ],
-  },
-  {
-    categoryMatch: ["panaderia"],
-    keywords: [
-      "pan ",
-      "pan frances",
-      "pan yema",
-      "pan molde",
-      "bimbo",
-      "pyens",
-      "paneton",
-      "tostada",
-      "bizcocho",
-      "queque",
-      "keke",
-      "pastel",
-      "alfajor",
-    ],
-  },
-  {
-    categoryMatch: ["abarrote"],
-    keywords: [
-      "arroz",
-      "azucar",
-      "aceite",
-      "primor",
-      "cil",
-      "cocinero",
-      "fideo",
-      "tallarin",
-      "don vittorio",
-      "molitalia",
-      "lavaggi",
-      "atun",
-      "florida",
-      "campomar",
-      "fanny",
-      "sardina",
-      "grated",
-      "sal",
-      "emsal",
-      "harina",
-      "blanca flor",
-      "avena",
-      "quaker",
-      "3 ositos",
-      "menestra",
-      "lenteja",
-      "frejol",
-      "frijol",
-      "pallares",
-      "garbanzo",
-      "alverja",
-      "maiz",
-      "popcorn",
-      "cancha",
-      "gelatina",
-      "umsha",
-      "universal",
-      "mazamorra",
-      "flan",
-      "cafe",
-      "nescafe",
-      "kirikiri",
-      "altomayo",
-      "te ",
-      "manzanilla",
-      "anis",
-      "sibarita",
-      "ajinomoto",
-      "doña gusta",
-      "mayonesa",
-      "alacena",
-      "ketchup",
-      "mostaza",
-      "vinagre",
-      "sillao",
-      "comida perro",
-      "comida gato",
-      "ricocan",
-      "ricocat",
-      "mimaskot",
-      "dog chow",
     ],
   },
 ];
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function matchesKeywordWordBoundary(text: string, keyword: string): boolean {
+  const escaped = escapeRegex(keyword.trim());
+  const rx = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i");
+  return rx.test(text);
+}
 
 export interface DetectedCategoryResult {
   category: Category | null;
@@ -322,11 +405,13 @@ export function detectCategoryForProduct(
     return { category: null, confident: false };
   }
 
-  const text = ` ${normalizeSearch(`${name} ${brandOrNote}`)} `;
+  const text = normalizeSearch(`${name} ${brandOrNote}`);
 
-  if (text.trim().length > 0) {
+  if (text.length > 0) {
     for (const rule of CATEGORY_KEYWORDS) {
-      const matched = rule.keywords.some((kw) => text.includes(kw));
+      const matched = rule.keywords.some((kw) =>
+        matchesKeywordWordBoundary(text, kw)
+      );
       if (matched) {
         const target = categories.find((cat) => {
           const catNorm = normalizeSearch(cat.name);
@@ -357,8 +442,92 @@ export function detectCategoryForProduct(
 }
 
 /**
- * Busca si ya existe un producto igual considerando tanto el nombre como la marca/nota
- * (así "Hot Dog" marca "Razzeto" y "Hot Dog" marca "San Fernando" NO chocan como duplicados).
+ * Busca productos similares ya registrados mientras el usuario escribe en el formulario,
+ * para no duplicar registros ni tener que cerrar el modal para verificar.
+ */
+export function findSimilarProducts(
+  name: string,
+  brandOrNote: string,
+  products: Product[],
+  excludeId?: string,
+  limit = 5
+): Product[] {
+  const queryNorm = normalizeSearch(name);
+  if (queryNorm.length < 2) return [];
+
+  const brandNorm = normalizeSearch(brandOrNote);
+  const combinedQuery = `${queryNorm} ${brandNorm}`.trim();
+  const queryTokens = combinedQuery
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2);
+
+  if (queryTokens.length === 0) return [];
+
+  const compactQuery = queryNorm.replace(/\s+/g, "");
+  const scored: { product: Product; score: number }[] = [];
+
+  for (const p of products) {
+    if (excludeId && p.id === excludeId) continue;
+
+    const existingNorm = normalizeSearch(p.name);
+    const existingBrandNorm = normalizeSearch(p.brand_or_note ?? "");
+    const existingHaystack = `${existingNorm} ${existingBrandNorm}`.trim();
+    const compactExisting = existingNorm.replace(/\s+/g, "");
+
+    let score = 0;
+
+    if (existingNorm === queryNorm || compactExisting === compactQuery) {
+      score = 100;
+    } else if (
+      queryNorm.length >= 3 &&
+      (existingNorm.includes(queryNorm) ||
+        (existingNorm.length >= 4 && queryNorm.includes(existingNorm)))
+    ) {
+      score = 80;
+    } else {
+      const existingTokens = existingHaystack.split(/\s+/).filter(Boolean);
+      let matchedTokens = 0;
+
+      for (let i = 0; i < queryTokens.length; i++) {
+        const qt = queryTokens[i];
+        const isLastToken = i === queryTokens.length - 1;
+        const singularQt = qt.length >= 4 ? qt.replace(/s$/, "") : qt;
+
+        const hit = existingTokens.some((et) => {
+          if (et === qt || et === singularQt) return true;
+          if (isLastToken && qt.length >= 3 && et.startsWith(qt)) return true;
+          if (qt.length >= 4 && et.includes(singularQt)) return true;
+          return false;
+        });
+
+        if (hit) matchedTokens += 1;
+      }
+
+      if (
+        matchedTokens > 0 &&
+        matchedTokens / queryTokens.length >= 0.5
+      ) {
+        score = (matchedTokens / queryTokens.length) * 70 + matchedTokens * 5;
+      }
+    }
+
+    if (score > 0) {
+      scored.push({ product: p, score });
+    }
+  }
+
+  return scored
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.product.name.localeCompare(b.product.name, "es");
+    })
+    .slice(0, limit)
+    .map((entry) => entry.product);
+}
+
+/**
+ * Compatibilidad para detección de coincidencia exacta/única.
  */
 export function findSimilarProduct(
   name: string,
@@ -366,38 +535,8 @@ export function findSimilarProduct(
   products: Product[],
   excludeId?: string
 ): Product | null {
-  const compactName = normalizeSearch(name).replace(/\s+/g, "");
-  if (compactName.length < 3) return null;
-
-  const compactBrand = normalizeSearch(brandOrNote).replace(/\s+/g, "");
-  const singularName = compactName.replace(/s$/, "");
-
-  for (const p of products) {
-    if (excludeId && p.id === excludeId) continue;
-    const existingName = normalizeSearch(p.name).replace(/\s+/g, "");
-    const existingBrand = normalizeSearch(p.brand_or_note ?? "").replace(
-      /\s+/g,
-      ""
-    );
-    const singularExisting = existingName.replace(/s$/, "");
-
-    const sameName =
-      existingName === compactName ||
-      (singularName.length >= 4 && singularExisting === singularName);
-
-    if (!sameName) continue;
-
-    // Si el usuario escribió una marca/nota distinta a la del producto existente, es otra variante válida
-    if (compactBrand && existingBrand && compactBrand !== existingBrand) {
-      continue;
-    }
-    if (compactBrand && !existingBrand && !existingName.includes(compactBrand)) {
-      continue;
-    }
-
-    return p;
-  }
-  return null;
+  const list = findSimilarProducts(name, brandOrNote, products, excludeId, 1);
+  return list[0] ?? null;
 }
 
 export interface ParsedBulkLine {
@@ -469,6 +608,8 @@ export function parseBulkProductLines(
         display_price: price,
         price_tiers: [],
         barcode: null,
+        stock: null,
+        expiration_date: null,
       },
     };
   });

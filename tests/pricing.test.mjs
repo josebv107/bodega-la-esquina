@@ -129,3 +129,70 @@ test("Validador GS1 Módulo-10 reconoce códigos EAN-13 peruanos (775) y rechaza
   // Equivalencia UPC-A (12) vs EAN-13 con 0 inicial
   assert.equal(areBarcodesEquivalent("012345678905", "0012345678905"), true);
 });
+
+const STANDALONE_UNITS = {
+  ml: "mL",
+  l: "L",
+  lt: "L",
+  kg: "kg",
+  g: "g",
+  gr: "g",
+  unid: "unid",
+  "unid.": "unid.",
+};
+
+function capitalizeWordUnicode(word) {
+  if (!word) return word;
+  const lower = word.toLocaleLowerCase("es-PE");
+  if (lower in STANDALONE_UNITS) return STANDALONE_UNITS[lower];
+  if (/^x\d+$/i.test(word)) return `x${word.slice(1)}`;
+  const numUnit = word.match(/^(\d+(?:[.,]\d+)?)(ml|l|lt|kg|gr|g|k)$/i);
+  if (numUnit) {
+    const qty = numUnit[1];
+    const u = numUnit[2].toLowerCase();
+    if (u === "ml") return `${qty} mL`;
+    if (u === "l" || u === "lt") return `${qty} L`;
+    if (u === "kg" || u === "k") return `${qty} kg`;
+    return `${qty}g`;
+  }
+  if (/^[A-ZÁÉÍÓÚÑ]{2,3}$/.test(word)) return word;
+  return lower.replace(/^([^\p{L}]*)(\p{L})/u, (_, prefix, ch) => {
+    return `${prefix}${ch.toLocaleUpperCase("es-PE")}`;
+  });
+}
+
+function formatProductTitleCase(raw) {
+  const normalized = raw
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/(\d+(?:[.,]\d+)?)\s*ml\b/gi, "$1 mL")
+    .replace(/(\d+(?:[.,]\d+)?)\s*l(?:t)?\b/gi, "$1 L")
+    .replace(/(\d+(?:[.,]\d+)?)\s*kg\b/gi, "$1 kg")
+    .replace(/(\d+(?:[.,]\d+)?)\s*gr\b/gi, "$1g");
+  if (!normalized) return "";
+  return normalized.split(" ").map(capitalizeWordUnicode).join(" ");
+}
+
+function matchesKeywordWordBoundary(text, keyword) {
+  const escaped = keyword.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const rx = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i");
+  return rx.test(text);
+}
+
+test("Title Case Unicode respeta tildes, ñ, unidades y multiplicadores", () => {
+  assert.equal(formatProductTitleCase("comida perro lata"), "Comida Perro Lata");
+  assert.equal(formatProductTitleCase("piña criolla"), "Piña Criolla");
+  assert.equal(formatProductTitleCase("agua san luis 625ml"), "Agua San Luis 625 mL");
+  assert.equal(
+    formatProductTitleCase("toallas higiénicas ladysoft x12"),
+    "Toallas Higiénicas Ladysoft x12"
+  );
+  assert.equal(formatProductTitleCase("galleta soda GN 26gr"), "Galleta Soda GN 26g");
+});
+
+test("Word boundary evita falsos positivos de categoría (Ace vs Aceite, Agua vs Aconcagua)", () => {
+  assert.equal(matchesKeywordWordBoundary("aceite buen cheff 900 ml", "ace"), false);
+  assert.equal(matchesKeywordWordBoundary("detergente ace 700g", "ace"), true);
+  assert.equal(matchesKeywordWordBoundary("aconcagua durazno 822g", "agua"), false);
+  assert.equal(matchesKeywordWordBoundary("agua san luis 625 ml", "agua"), true);
+});

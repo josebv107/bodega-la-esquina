@@ -21,6 +21,7 @@ export interface Store {
   name: string;
   currency: string;
   invite_code: string;
+  yape_webhook_token?: string;
   created_at: string;
 }
 
@@ -52,6 +53,8 @@ export interface Product {
   price_per_kg: number | null;
   price_tiers: PriceTier[];
   barcode: string | null;
+  stock: number | null;
+  expiration_date: string | null;
   image_url: string | null;
   is_active: boolean;
   created_at: string;
@@ -68,6 +71,8 @@ export interface ProductInput {
   display_price: number;
   price_tiers?: PriceTier[];
   barcode?: string | null;
+  stock?: number | null;
+  expiration_date?: string | null;
 }
 
 export interface CartItem {
@@ -132,4 +137,15 @@ export interface DebtorEntry {
   amount: number;
   acquired_at: string;
   created_by: string | null;
+}
+
+export interface YapeNotification {
+  id: string;
+  store_id: string;
+  sender_name: string;
+  amount: number;
+  security_code: string | null;
+  raw_text: string;
+  source: "webhook" | "test" | "manual";
+  received_at: string;
 }

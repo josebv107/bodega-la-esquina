@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
+  BellRing,
   BookUser,
   Cloud,
   CloudOff,
@@ -13,6 +14,7 @@ import {
   Receipt,
   Search,
   Settings,
+  ShieldCheck,
   Store,
   Sun,
   X,
@@ -28,6 +30,7 @@ import { CartView } from "@/modules/pos/CartView";
 import { DebtorsView } from "@/modules/debtors/DebtorsView";
 import { SalesHistoryView } from "@/modules/sales/SalesHistoryView";
 import { SettingsView } from "@/modules/settings/SettingsView";
+import { YapeAlertsModal } from "@/modules/yape/YapeAlertsModal";
 
 type TabKey = "catalog" | "cart" | "debtors" | "history" | "settings";
 
@@ -45,15 +48,25 @@ export function AppShell() {
     store,
     sales,
     debtors,
+    yapeNotifications,
+    latestYapeAlert,
+    dismissYapeAlert,
     isOnline,
     syncing,
   } = useStore();
   const { itemCount, total } = useCart();
   const [activeTab, setActiveTab] = useState<TabKey>("catalog");
   const [focusDebtorId, setFocusDebtorId] = useState<string | null>(null);
+  const [showYapeModal, setShowYapeModal] = useState(false);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [dismissedInstall, setDismissedInstall] = useState(false);
+
+  const hasRecentYape = useMemo(() => {
+    if (yapeNotifications.length === 0) return false;
+    const latestTs = new Date(yapeNotifications[0].received_at).getTime();
+    return Date.now() - latestTs < 5 * 60 * 1000;
+  }, [yapeNotifications]);
 
   const activeDebtorsCount = useMemo(
     () => debtors.filter((d) => !d.is_settled).length,
@@ -249,6 +262,20 @@ export function AppShell() {
 
           <button
             type="button"
+            onClick={() => setShowYapeModal(true)}
+            className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-sm font-extrabold text-purple-800 transition hover:bg-purple-50 dark:text-purple-300 dark:hover:bg-purple-950/50"
+          >
+            <span className="flex items-center gap-3">
+              <BellRing className="h-5 w-5" />
+              Alertas Yape
+            </span>
+            {hasRecentYape && (
+              <span className="h-2.5 w-2.5 rounded-full bg-purple-600 ring-4 ring-purple-200 dark:ring-purple-900" />
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab("settings")}
             className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-extrabold transition ${
               activeTab === "settings"
@@ -313,6 +340,18 @@ export function AppShell() {
 
             <button
               type="button"
+              onClick={() => setShowYapeModal(true)}
+              aria-label="Alertas de Yape"
+              className="relative inline-flex items-center justify-center rounded-xl border border-purple-200 bg-purple-50 p-2 text-purple-800 transition dark:border-purple-800/60 dark:bg-purple-950/60 dark:text-purple-300"
+            >
+              <BellRing className="h-4 w-4" />
+              {hasRecentYape && (
+                <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-purple-600 ring-2 ring-white dark:ring-[#131C24]" />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={toggleTheme}
               aria-label={
                 resolvedTheme === "dark"
@@ -345,11 +384,11 @@ export function AppShell() {
         </div>
       </header>
 
-      {/* Contenido principal */}
+      {/* Contenido principal — CatalogView permanece montado para recordar la página actual y filtros */}
       <main className="flex-1">
-        {activeTab === "catalog" && (
+        <div className={activeTab === "catalog" ? "block" : "hidden"}>
           <CatalogView onGoToCart={() => setActiveTab("cart")} />
-        )}
+        </div>
         {activeTab === "cart" && (
           <CartView
             onGoToCatalog={() => setActiveTab("catalog")}
@@ -371,9 +410,59 @@ export function AppShell() {
           <SettingsView
             installPromptAvailable={Boolean(installPrompt)}
             onTriggerInstall={handleInstallNow}
+            onOpenYapeAlerts={() => setShowYapeModal(true)}
           />
         )}
       </main>
+
+      {/* Banner flotante global cuando llega un Yape en tiempo real */}
+      {latestYapeAlert && (
+        <div className="fixed top-3 right-3 left-3 z-[60] mx-auto max-w-md">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border-2 border-purple-300 bg-purple-700 px-4 py-3 text-white shadow-2xl shadow-purple-950/40">
+            <button
+              type="button"
+              onClick={() => {
+                dismissYapeAlert();
+                setShowYapeModal(true);
+              }}
+              className="flex min-w-0 flex-1 items-center gap-3 text-left"
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/20">
+                <BellRing className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <span className="block text-[10px] font-black tracking-wider text-purple-200 uppercase">
+                  ¡Yape recibido!
+                </span>
+                <p className="truncate text-sm font-extrabold">
+                  {latestYapeAlert.sender_name}
+                </p>
+                {latestYapeAlert.security_code && (
+                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-purple-100">
+                    <ShieldCheck className="h-3 w-3" />
+                    Cód: {latestYapeAlert.security_code}
+                  </span>
+                )}
+              </div>
+              <span className="tabular-nums shrink-0 rounded-xl bg-white px-3 py-1.5 text-lg font-black text-purple-900">
+                {formatSoles(latestYapeAlert.amount)}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={dismissYapeAlert}
+              aria-label="Cerrar alerta"
+              className="rounded-lg p-1.5 text-purple-100 hover:bg-white/15"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showYapeModal && (
+        <YapeAlertsModal onClose={() => setShowYapeModal(false)} />
+      )}
 
       {/* Barra rápida de cuenta activa en celular */}
       {itemCount > 0 && activeTab === "catalog" && (

@@ -23,6 +23,7 @@ import {
   saleTypeFromDisplayUnit,
 } from "@/lib/pricing";
 import { detectCategoryForProduct } from "@/lib/categoryDetector";
+import { playYapeChime } from "@/lib/yapeSound";
 import type {
   CartItem,
   Category,
@@ -36,9 +37,10 @@ import type {
   SaleRecord,
   Store,
   StoreMember,
+  YapeNotification,
 } from "@/types/database";
 
-const CACHE_KEY = "bodega_la_esquina_cache_v5";
+const CACHE_KEY = "bodega_la_esquina_cache_v6";
 
 interface CachedSnapshot {
   userId: string;
@@ -49,6 +51,7 @@ interface CachedSnapshot {
   sales: SaleRecord[];
   debtors: Debtor[];
   debtorEntries: DebtorEntry[];
+  yapeNotifications?: YapeNotification[];
   savedAt: string;
 }
 
@@ -65,6 +68,17 @@ interface StoreContextValue {
   sales: SaleRecord[];
   debtors: Debtor[];
   debtorEntries: DebtorEntry[];
+  yapeNotifications: YapeNotification[];
+  latestYapeAlert: YapeNotification | null;
+  dismissYapeAlert: () => void;
+  sendTestYapeNotification: () => Promise<void>;
+  registerManualYapeNotification: (
+    senderName: string,
+    amount: number,
+    securityCode?: string
+  ) => Promise<void>;
+  deleteYapeNotification: (id: string) => Promise<void>;
+  regenerateYapeWebhookToken: () => Promise<string>;
   error: string | null;
   refreshData: () => Promise<void>;
   createStore: (name: string, withSamples: boolean) => Promise<void>;
@@ -73,6 +87,10 @@ interface StoreContextValue {
   createProduct: (input: ProductInput) => Promise<Product>;
   createBulkProducts: (inputs: ProductInput[]) => Promise<number>;
   updateProduct: (id: string, input: ProductInput) => Promise<Product>;
+  updateProductStock: (
+    id: string,
+    nextStock: number | null
+  ) => Promise<Product>;
   assignProductBarcode: (id: string, barcode: string) => Promise<Product>;
   deleteProduct: (id: string) => Promise<void>;
   recordSale: (
@@ -114,7 +132,13 @@ interface StoreContextValue {
   deleteDebtorEntry: (entryId: string) => Promise<void>;
   deleteDebtor: (debtorId: string) => Promise<void>;
   autoClassifyExistingProducts: () => Promise<number>;
+  normalizeAllProductNames: () => Promise<number>;
   createCategory: (name: string, icon?: string) => Promise<Category>;
+  updateCategory: (
+    id: string,
+    updates: { name: string; icon?: string }
+  ) => Promise<Category>;
+  deleteCategory: (id: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -154,6 +178,11 @@ function normalizeProductRow(row: Record<string, unknown>): Product {
         : null,
     price_tiers: normalizePriceTiers(row.price_tiers),
     barcode: row.barcode ? String(row.barcode) : null,
+    stock:
+      row.stock !== null && row.stock !== undefined ? Number(row.stock) : null,
+    expiration_date: row.expiration_date
+      ? String(row.expiration_date).slice(0, 10)
+      : null,
     image_url: row.image_url ? String(row.image_url) : null,
     is_active: Boolean(row.is_active),
     created_at: String(row.created_at ?? new Date().toISOString()),
@@ -213,6 +242,20 @@ function normalizeDebtorEntryRow(row: Record<string, unknown>): DebtorEntry {
   };
 }
 
+function normalizeYapeRow(row: Record<string, unknown>): YapeNotification {
+  const src = row.source;
+  return {
+    id: String(row.id),
+    store_id: String(row.store_id),
+    sender_name: String(row.sender_name ?? "Pago Yape"),
+    amount: Number(row.amount ?? 0),
+    security_code: row.security_code ? String(row.security_code) : null,
+    raw_text: String(row.raw_text ?? ""),
+    source: src === "test" || src === "manual" ? src : "webhook",
+    received_at: String(row.received_at ?? new Date().toISOString()),
+  };
+}
+
 function sortProductsEs(list: Product[]): Product[] {
   return [...list].sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
@@ -223,6 +266,10 @@ function sortSalesDesc(list: SaleRecord[]): SaleRecord[] {
 
 function sortEntriesAsc(list: DebtorEntry[]): DebtorEntry[] {
   return [...list].sort((a, b) => a.acquired_at.localeCompare(b.acquired_at));
+}
+
+function sortYapeDesc(list: YapeNotification[]): YapeNotification[] {
+  return [...list].sort((a, b) => b.received_at.localeCompare(a.received_at));
 }
 
 function saveCache(snapshot: CachedSnapshot) {
@@ -264,6 +311,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [sales, setSales] = useState<SaleRecord[]>([]);
   const [debtors, setDebtors] = useState<Debtor[]>([]);
   const [debtorEntries, setDebtorEntries] = useState<DebtorEntry[]>([]);
+  const [yapeNotifications, setYapeNotifications] = useState<
+    YapeNotification[]
+  >([]);
+  const [latestYapeAlert, setLatestYapeAlert] =
+    useState<YapeNotification | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -290,6 +342,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       sales: sales.slice(0, 150),
       debtors,
       debtorEntries,
+      yapeNotifications: yapeNotifications.slice(0, 40),
       savedAt: new Date().toISOString(),
     });
   }, [
@@ -301,6 +354,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     sales,
     debtors,
     debtorEntries,
+    yapeNotifications,
   ]);
 
   const loadStoreForUser = useCallback(
@@ -318,6 +372,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setSales([]);
         setDebtors([]);
         setDebtorEntries([]);
+        setYapeNotifications([]);
+        setLatestYapeAlert(null);
         setError(null);
         setLoading(false);
         return;
@@ -334,6 +390,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setDebtorEntries((prev) =>
           prev.length > 0 ? prev : cached.debtorEntries ?? []
         );
+        setYapeNotifications((prev) =>
+          prev.length > 0 ? prev : cached.yapeNotifications ?? []
+        );
         setLoading(false);
       }
 
@@ -346,7 +405,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const { data: membership, error: memberError } = await supabase
           .from("store_members")
           .select(
-            "store_id, role, stores(id, name, currency, invite_code, created_at)"
+            "store_id, role, stores(id, name, currency, invite_code, yape_webhook_token, created_at)"
           )
           .eq("user_id", currentUser.id)
           .order("created_at", { ascending: true })
@@ -363,6 +422,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           setSales([]);
           setDebtors([]);
           setDebtorEntries([]);
+          setYapeNotifications([]);
           setLoading(false);
           setSyncing(false);
           return;
@@ -374,7 +434,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const activeStore = rawStore as Store;
         const activeRole = membership.role as StoreMember["role"];
 
-        const [catRes, prodRes, salesRes, debtorsRes, entriesRes] =
+        const [catRes, prodRes, salesRes, debtorsRes, entriesRes, yapeRes] =
           await Promise.all([
             supabase
               .from("categories")
@@ -404,6 +464,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               .select("*")
               .eq("store_id", activeStore.id)
               .order("acquired_at", { ascending: true }),
+            supabase
+              .from("yape_notifications")
+              .select("*")
+              .eq("store_id", activeStore.id)
+              .order("received_at", { ascending: false })
+              .limit(40),
           ]);
 
         if (catRes.error) throw catRes.error;
@@ -441,6 +507,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             )
           )
         );
+        if (!yapeRes.error) {
+          setYapeNotifications(
+            sortYapeDesc(
+              (yapeRes.data ?? []).map((row) =>
+                normalizeYapeRow(row as Record<string, unknown>)
+              )
+            )
+          );
+        }
       } catch (err) {
         if (cached && cached.userId === currentUser.id) {
           setError(
@@ -656,6 +731,41 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           }
         }
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "yape_notifications",
+          filter: `store_id=eq.${store.id}`,
+        },
+        (payload) => {
+          if (payload.eventType === "DELETE") {
+            const oldId = (payload.old as { id?: string })?.id;
+            if (oldId) {
+              setYapeNotifications((prev) =>
+                prev.filter((n) => n.id !== oldId)
+              );
+            }
+            return;
+          }
+          if (
+            payload.eventType === "INSERT" &&
+            payload.new &&
+            typeof payload.new === "object"
+          ) {
+            const incoming = normalizeYapeRow(
+              payload.new as Record<string, unknown>
+            );
+            setYapeNotifications((prev) => {
+              if (prev.some((n) => n.id === incoming.id)) return prev;
+              return sortYapeDesc([incoming, ...prev]).slice(0, 40);
+            });
+            setLatestYapeAlert(incoming);
+            playYapeChime();
+          }
+        }
+      )
       .subscribe();
 
     return () => {
@@ -758,6 +868,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             price_per_kg: pricePerKg,
             price_tiers: cleanTiers,
             barcode: input.barcode?.trim() || null,
+            stock:
+              input.stock !== undefined && input.stock !== null
+                ? Math.max(0, roundMoney(Number(input.stock)))
+                : null,
+            expiration_date: input.expiration_date?.trim() || null,
           })
           .select("*")
           .single();
@@ -811,6 +926,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           price_per_kg: pricePerKg,
           price_tiers: normalizePriceTiers(input.price_tiers ?? []),
           barcode: input.barcode?.trim() || null,
+          stock:
+            input.stock !== undefined && input.stock !== null
+              ? Math.max(0, roundMoney(Number(input.stock)))
+              : null,
+          expiration_date: input.expiration_date?.trim() || null,
         };
       });
 
@@ -867,6 +987,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             price_per_kg: pricePerKg,
             price_tiers: cleanTiers,
             barcode: input.barcode?.trim() || null,
+            stock:
+              input.stock !== undefined
+                ? input.stock !== null
+                  ? Math.max(0, roundMoney(Number(input.stock)))
+                  : null
+                : undefined,
+            expiration_date:
+              input.expiration_date !== undefined
+                ? input.expiration_date?.trim() || null
+                : undefined,
           })
           .eq("id", id)
           .eq("store_id", store.id)
@@ -875,6 +1005,37 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
         if (updateErr) throw new Error(updateErr.message);
         if (!data) throw new Error("No se pudo actualizar el producto.");
+        return normalizeProductRow(data as Record<string, unknown>);
+      });
+
+      setProducts((prev) =>
+        sortProductsEs(prev.map((p) => (p.id === id ? updated : p)))
+      );
+      return updated;
+    },
+    [store]
+  );
+
+  const updateProductStock = useCallback(
+    async (id: string, nextStock: number | null): Promise<Product> => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      const safeStock =
+        nextStock !== null && Number.isFinite(nextStock)
+          ? Math.max(0, roundMoney(nextStock))
+          : null;
+
+      const updated = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: updateErr } = await supabase
+          .from("products")
+          .update({ stock: safeStock })
+          .eq("id", id)
+          .eq("store_id", store.id)
+          .select("*")
+          .single();
+
+        if (updateErr) throw new Error(updateErr.message);
+        if (!data) throw new Error("No se pudo actualizar el stock.");
         return normalizeProductRow(data as Record<string, unknown>);
       });
 
@@ -1070,6 +1231,53 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return sortSalesDesc(next).slice(0, 200);
       });
 
+      // Descontar stock automáticamente para productos que lleven inventario
+      const stockDeductions: { product_id: string; delta: number }[] = [];
+      const deductionMap = new Map<string, number>();
+
+      for (const item of input.items) {
+        if (!item.productId || item.saleType === "custom") continue;
+        const prod = products.find((p) => p.id === item.productId);
+        if (!prod || prod.stock === null) continue;
+
+        let delta = 0;
+        if (item.saleType === "unit" || item.saleType === "pack") {
+          delta = item.quantity;
+        } else if (item.saleType === "tier") {
+          const unitMatch = item.detailLabel.match(/^(\d+)\s*(?:unid|u\b)/i);
+          delta = unitMatch ? Number(unitMatch[1]) * item.quantity : item.quantity;
+        } else if (item.saleType === "weight") {
+          delta = item.grams ? roundMoney((item.grams / 1000) * item.quantity) : 0;
+        }
+
+        if (delta > 0) {
+          deductionMap.set(prod.id, roundMoney((deductionMap.get(prod.id) ?? 0) + delta));
+        }
+      }
+
+      deductionMap.forEach((delta, product_id) => {
+        stockDeductions.push({ product_id, delta });
+      });
+
+      if (stockDeductions.length > 0) {
+        try {
+          const supabase = createClient();
+          await supabase.rpc("decrement_product_stock", {
+            p_store_id: store.id,
+            p_items: stockDeductions,
+          });
+          setProducts((prev) =>
+            prev.map((p) => {
+              const dec = deductionMap.get(p.id);
+              if (!dec || p.stock === null) return p;
+              return { ...p, stock: Math.max(0, roundMoney(p.stock - dec)) };
+            })
+          );
+        } catch {
+          // No bloqueamos el registro de la venta si falla el descuento de stock
+        }
+      }
+
       // Si es FIADO, agregar cada producto de la compra directamente a la lista corrida de esa persona
       if (targetDebtor) {
         const nowMs = Date.now();
@@ -1154,7 +1362,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       return { sale: createdSale, debtorId: targetDebtor?.id ?? null };
     },
-    [store, user?.id, debtors, createDebtor]
+    [store, user?.id, debtors, products, createDebtor]
   );
 
   const addDebtorItem = useCallback(
@@ -1486,16 +1694,58 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return updates.length;
   }, [store, categories, products]);
 
+  const normalizeAllProductNames = useCallback(async (): Promise<number> => {
+    if (!store) return 0;
+
+    const updates: { id: string; name: string }[] = [];
+    for (const p of products) {
+      const formatted = cleanProductName(p.name);
+      if (formatted && formatted !== p.name) {
+        updates.push({ id: p.id, name: formatted });
+      }
+    }
+
+    if (updates.length === 0) return 0;
+
+    const supabase = createClient();
+    const chunkSize = 15;
+    for (let i = 0; i < updates.length; i += chunkSize) {
+      const slice = updates.slice(i, i + chunkSize);
+      await Promise.all(
+        slice.map((u) =>
+          withNetworkRetry(async () => {
+            const { error: err } = await supabase
+              .from("products")
+              .update({ name: u.name })
+              .eq("id", u.id)
+              .eq("store_id", store.id);
+            if (err) throw new Error(err.message);
+          })
+        )
+      );
+    }
+
+    const map = new Map(updates.map((u) => [u.id, u.name]));
+    setProducts((prev) =>
+      sortProductsEs(
+        prev.map((p) => (map.has(p.id) ? { ...p, name: map.get(p.id)! } : p))
+      )
+    );
+    return updates.length;
+  }, [store, products]);
+
   const createCategory = useCallback(
     async (name: string, icon = "package"): Promise<Category> => {
       if (!store) throw new Error("No hay una bodega activa.");
+      const cleanName = cleanProductName(name);
+      if (!cleanName) throw new Error("Escribe el nombre de la categoría.");
       const created = await withNetworkRetry(async () => {
         const supabase = createClient();
         const { data, error: catErr } = await supabase
           .from("categories")
           .insert({
             store_id: store.id,
-            name: name.trim(),
+            name: cleanName,
             icon,
             sort_order: categories.length + 1,
           })
@@ -1504,11 +1754,176 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (catErr) throw new Error(catErr.message);
         return data as Category;
       });
-      setCategories((prev) => [...prev, created]);
+      setCategories((prev) =>
+        prev.some((c) => c.id === created.id) ? prev : [...prev, created]
+      );
       return created;
     },
     [store, categories.length]
   );
+
+  const updateCategory = useCallback(
+    async (
+      id: string,
+      updates: { name: string; icon?: string }
+    ): Promise<Category> => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      const cleanName = cleanProductName(updates.name);
+      if (!cleanName) throw new Error("El nombre no puede estar vacío.");
+
+      const payload: Record<string, unknown> = { name: cleanName };
+      if (updates.icon) payload.icon = updates.icon;
+
+      const updated = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: catErr } = await supabase
+          .from("categories")
+          .update(payload)
+          .eq("id", id)
+          .eq("store_id", store.id)
+          .select("*")
+          .single();
+        if (catErr) throw new Error(catErr.message);
+        return data as Category;
+      });
+
+      setCategories((prev) => prev.map((c) => (c.id === id ? updated : c)));
+      return updated;
+    },
+    [store]
+  );
+
+  const deleteCategory = useCallback(
+    async (id: string) => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { error: catErr } = await supabase
+          .from("categories")
+          .delete()
+          .eq("id", id)
+          .eq("store_id", store.id);
+        if (catErr) throw new Error(catErr.message);
+      });
+      setCategories((prev) => prev.filter((c) => c.id !== id));
+      setProducts((prev) =>
+        prev.map((p) => (p.category_id === id ? { ...p, category_id: null } : p))
+      );
+    },
+    [store]
+  );
+
+  const dismissYapeAlert = useCallback(() => {
+    setLatestYapeAlert(null);
+  }, []);
+
+  const sendTestYapeNotification = useCallback(async () => {
+    if (!store) throw new Error("No hay una bodega activa.");
+    const amount = roundMoney(Math.floor(Math.random() * 15) + 5.5);
+    const code = String(Math.floor(100 + Math.random() * 900));
+    const inserted = await withNetworkRetry(async () => {
+      const supabase = createClient();
+      const { data, error: err } = await supabase
+        .from("yape_notifications")
+        .insert({
+          store_id: store.id,
+          sender_name: "Prueba Bodega",
+          amount,
+          security_code: code,
+          raw_text: `¡Yape! Prueba Bodega te envió un pago por S/ ${amount.toFixed(2)}. Cód. de seguridad: ${code}`,
+          source: "test",
+        })
+        .select("*")
+        .single();
+      if (err) throw new Error(err.message);
+      return normalizeYapeRow(data as Record<string, unknown>);
+    });
+
+    setYapeNotifications((prev) =>
+      prev.some((n) => n.id === inserted.id)
+        ? prev
+        : sortYapeDesc([inserted, ...prev]).slice(0, 40)
+    );
+    setLatestYapeAlert(inserted);
+    playYapeChime();
+  }, [store]);
+
+  const registerManualYapeNotification = useCallback(
+    async (senderName: string, amount: number, securityCode?: string) => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new Error("Escribe un monto válido.");
+      }
+      const cleanSender = senderName.trim() || "Cliente Yape";
+      const cleanCode = securityCode?.trim() || null;
+      const inserted = await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { data, error: err } = await supabase
+          .from("yape_notifications")
+          .insert({
+            store_id: store.id,
+            sender_name: cleanSender,
+            amount: roundMoney(amount),
+            security_code: cleanCode,
+            raw_text: `Registro manual: ${cleanSender} - S/ ${roundMoney(amount).toFixed(2)}`,
+            source: "manual",
+          })
+          .select("*")
+          .single();
+        if (err) throw new Error(err.message);
+        return normalizeYapeRow(data as Record<string, unknown>);
+      });
+
+      setYapeNotifications((prev) =>
+        prev.some((n) => n.id === inserted.id)
+          ? prev
+          : sortYapeDesc([inserted, ...prev]).slice(0, 40)
+      );
+      setLatestYapeAlert(inserted);
+      playYapeChime();
+    },
+    [store]
+  );
+
+  const deleteYapeNotification = useCallback(
+    async (id: string) => {
+      if (!store) throw new Error("No hay una bodega activa.");
+      await withNetworkRetry(async () => {
+        const supabase = createClient();
+        const { error: err } = await supabase
+          .from("yape_notifications")
+          .delete()
+          .eq("id", id)
+          .eq("store_id", store.id);
+        if (err) throw new Error(err.message);
+      });
+      setYapeNotifications((prev) => prev.filter((n) => n.id !== id));
+    },
+    [store]
+  );
+
+  const regenerateYapeWebhookToken = useCallback(async (): Promise<string> => {
+    if (!store) throw new Error("No hay una bodega activa.");
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    const nextToken = Array.from(bytes, (b) =>
+      b.toString(16).padStart(2, "0")
+    ).join("");
+
+    await withNetworkRetry(async () => {
+      const supabase = createClient();
+      const { error: err } = await supabase
+        .from("stores")
+        .update({ yape_webhook_token: nextToken })
+        .eq("id", store.id);
+      if (err) throw new Error(err.message);
+    });
+
+    setStore((prev) =>
+      prev ? { ...prev, yape_webhook_token: nextToken } : prev
+    );
+    return nextToken;
+  }, [store]);
 
   const signOut = useCallback(async () => {
     if (!configured) return;
@@ -1523,6 +1938,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setSales([]);
     setDebtors([]);
     setDebtorEntries([]);
+    setYapeNotifications([]);
+    setLatestYapeAlert(null);
   }, [configured]);
 
   const value = useMemo<StoreContextValue>(
@@ -1539,6 +1956,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       sales,
       debtors,
       debtorEntries,
+      yapeNotifications,
+      latestYapeAlert,
+      dismissYapeAlert,
+      sendTestYapeNotification,
+      registerManualYapeNotification,
+      deleteYapeNotification,
+      regenerateYapeWebhookToken,
       error,
       refreshData,
       createStore,
@@ -1547,6 +1971,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       createProduct,
       createBulkProducts,
       updateProduct,
+      updateProductStock,
       assignProductBarcode,
       deleteProduct,
       recordSale,
@@ -1561,7 +1986,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       deleteDebtorEntry,
       deleteDebtor,
       autoClassifyExistingProducts,
+      normalizeAllProductNames,
       createCategory,
+      updateCategory,
+      deleteCategory,
       signOut,
     }),
     [
@@ -1577,6 +2005,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       sales,
       debtors,
       debtorEntries,
+      yapeNotifications,
+      latestYapeAlert,
+      dismissYapeAlert,
+      sendTestYapeNotification,
+      registerManualYapeNotification,
+      deleteYapeNotification,
+      regenerateYapeWebhookToken,
       error,
       refreshData,
       createStore,
@@ -1585,6 +2020,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       createProduct,
       createBulkProducts,
       updateProduct,
+      updateProductStock,
       assignProductBarcode,
       deleteProduct,
       recordSale,
@@ -1599,7 +2035,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       deleteDebtorEntry,
       deleteDebtor,
       autoClassifyExistingProducts,
+      normalizeAllProductNames,
       createCategory,
+      updateCategory,
+      deleteCategory,
       signOut,
     ]
   );

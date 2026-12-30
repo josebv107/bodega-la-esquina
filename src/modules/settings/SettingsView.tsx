@@ -2,11 +2,13 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  BellRing,
   BookUser,
   Check,
   CheckCircle2,
   Copy,
   Download,
+  FolderCog,
   Loader2,
   LogOut,
   Monitor,
@@ -19,17 +21,20 @@ import {
   Store,
   Sun,
   TrendingUp,
+  Type,
 } from "lucide-react";
 import {
   useTheme,
   type ThemePreference,
 } from "@/modules/theme/ThemeContext";
 import { useStore } from "@/modules/store/StoreContext";
+import { CategoryManagerModal } from "@/modules/catalog/CategoryManagerModal";
 import { UNIT_LABELS } from "@/lib/pricing";
 
 interface SettingsViewProps {
   installPromptAvailable?: boolean;
   onTriggerInstall?: () => Promise<void>;
+  onOpenYapeAlerts?: () => void;
 }
 
 const THEME_OPTIONS: {
@@ -61,6 +66,7 @@ const THEME_OPTIONS: {
 export function SettingsView({
   installPromptAvailable = false,
   onTriggerInstall,
+  onOpenYapeAlerts,
 }: SettingsViewProps) {
   const { theme, setTheme } = useTheme();
   const {
@@ -73,6 +79,7 @@ export function SettingsView({
     refreshData,
     updateStoreName,
     autoClassifyExistingProducts,
+    normalizeAllProductNames,
     signOut,
   } = useStore();
 
@@ -82,6 +89,9 @@ export function SettingsView({
   const [copied, setCopied] = useState(false);
   const [classifying, setClassifying] = useState(false);
   const [classifyMsg, setClassifyMsg] = useState<string | null>(null);
+  const [normalizingNames, setNormalizingNames] = useState(false);
+  const [normalizeMsg, setNormalizeMsg] = useState<string | null>(null);
+  const [showCatManager, setShowCatManager] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
 
   useEffect(() => {
@@ -153,6 +163,29 @@ export function SettingsView({
       );
     } finally {
       setClassifying(false);
+    }
+  }
+
+  async function handleNormalizeNames() {
+    setNormalizingNames(true);
+    setNormalizeMsg(null);
+    try {
+      const count = await normalizeAllProductNames();
+      if (count > 0) {
+        setNormalizeMsg(
+          `¡Listo! Se formatearon ${count} productos con Mayúscula Inicial.`
+        );
+      } else {
+        setNormalizeMsg(
+          "Todos tus productos ya tienen Mayúscula Inicial en cada palabra."
+        );
+      }
+    } catch (err) {
+      setNormalizeMsg(
+        err instanceof Error ? err.message : "No se pudieron formatear."
+      );
+    } finally {
+      setNormalizingNames(false);
     }
   }
 
@@ -265,6 +298,75 @@ export function SettingsView({
             );
           })}
         </div>
+      </section>
+
+      {/* Alertas de Yape en tiempo real */}
+      {onOpenYapeAlerts && (
+        <section className="rounded-2xl border border-purple-200 bg-purple-50/75 p-5 dark:border-purple-800/60 dark:bg-purple-950/35">
+          <div className="flex items-center gap-2">
+            <BellRing className="h-5 w-5 text-purple-700 dark:text-purple-400" />
+            <h3 className="text-base font-extrabold text-purple-950 dark:text-purple-200">
+              Alertas de Yape en tu celular
+            </h3>
+          </div>
+          <p className="mt-1 text-xs text-purple-900/80 dark:text-purple-300/80">
+            Recibe sonido y aviso instantáneo con monto y nombre aunque el
+            celular donde llegan los Yapes lo tenga tu mamá.
+          </p>
+          <button
+            type="button"
+            onClick={onOpenYapeAlerts}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-purple-700 py-3 text-sm font-extrabold text-white hover:bg-purple-800"
+          >
+            <BellRing className="h-4 w-4" />
+            Abrir alertas y guía de conexión Yape
+          </button>
+        </section>
+      )}
+
+      {/* Categorías y Formato de Nombres */}
+      <section className="space-y-3 rounded-2xl border border-[#E8E5DC] bg-white p-5 dark:border-[#243240] dark:bg-[#131C24]">
+        <div className="flex items-center gap-2">
+          <FolderCog className="h-5 w-5 text-teal-700 dark:text-teal-400" />
+          <h3 className="text-base font-extrabold text-zinc-900 dark:text-slate-100">
+            Categorías y nombres
+          </h3>
+        </div>
+        <p className="text-xs text-zinc-600 dark:text-slate-400">
+          Crea o edita tus {categories.length} categorías (ej. Cuidado Personal,
+          Mascotas, Helados) o estandariza los nombres con Mayúscula Inicial.
+        </p>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => setShowCatManager(true)}
+            className="flex items-center justify-center gap-2 rounded-xl border border-teal-700 bg-teal-50 py-2.5 text-xs font-extrabold text-teal-900 hover:bg-teal-100 dark:border-teal-500 dark:bg-teal-950/60 dark:text-teal-200"
+          >
+            <FolderCog className="h-4 w-4" />
+            Administrar categorías ({categories.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleNormalizeNames()}
+            disabled={normalizingNames}
+            className="flex items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-[#FAFAF7] py-2.5 text-xs font-extrabold text-zinc-800 hover:bg-zinc-100 disabled:opacity-60 dark:border-[#2B3B4B] dark:bg-[#1A2631] dark:text-slate-200"
+          >
+            {normalizingNames ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Type className="h-4 w-4 text-teal-700 dark:text-teal-400" />
+            )}
+            Mayúscula Inicial a todos
+          </button>
+        </div>
+
+        {normalizeMsg && (
+          <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300">
+            {normalizeMsg}
+          </p>
+        )}
       </section>
 
       {/* Instalar en el celular (PWA) */}
@@ -523,6 +625,10 @@ export function SettingsView({
           Salir
         </button>
       </section>
+
+      {showCatManager && (
+        <CategoryManagerModal onClose={() => setShowCatManager(false)} />
+      )}
     </div>
   );
 }

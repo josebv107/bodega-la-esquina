@@ -173,8 +173,6 @@ async function createZxingEngine(): Promise<{
     zx.BarcodeFormat.UPC_A,
     zx.BarcodeFormat.UPC_E,
     zx.BarcodeFormat.CODE_128,
-    zx.BarcodeFormat.CODE_39,
-    zx.BarcodeFormat.ITF,
     zx.BarcodeFormat.QR_CODE,
   ]);
   hints.set(zx.DecodeHintType.TRY_HARDER, true);
@@ -200,8 +198,6 @@ async function createNativeDetector(): Promise<NativeBarcodeDetector | null> {
     "upc_a",
     "upc_e",
     "code_128",
-    "code_39",
-    "itf",
     "qr_code",
   ];
 
@@ -230,18 +226,21 @@ export interface StartCameraScannerOptions {
   onDetected: (code: string) => void;
   onError: (message: string) => void;
   onReady?: (info: { hasTorch: boolean }) => void;
+  onCandidateProgress?: (candidate: string | null) => void;
   sameCodeCooldownMs?: number;
 }
 
 /**
  * Inicia la cámara trasera del celular y decodifica códigos de barras en tiempo real
- * combinando BarcodeDetector nativo (Android/Chrome) con respaldo ZXing (iPhone/Safari/PC).
+ * combinando BarcodeDetector nativo (Android/Chrome) con respaldo ZXing (iPhone/Safari/PC)
+ * y consenso multi-cuadro para evitar lecturas falsas al enfocar.
  */
 export function startCameraScanner({
   video,
   onDetected,
   onError,
   onReady,
+  onCandidateProgress,
   sameCodeCooldownMs = 2400,
 }: StartCameraScannerOptions): CameraScannerController {
   let stopped = false;
@@ -255,34 +254,36 @@ export function startCameraScanner({
 
   let pendingCandidate = "";
   let pendingHits = 0;
+  let pendingLastAt = 0;
 
-  function acceptCandidate(raw: string, trustedNative: boolean) {
+  function clearCandidate() {
+    if (pendingCandidate) {
+      pendingCandidate = "";
+      pendingHits = 0;
+      pendingLastAt = 0;
+      onCandidateProgress?.(null);
+    }
+  }
+
+  function acceptCandidate(raw: string) {
     const code = cleanBarcode(raw);
-    if (code.length < 4) return;
+    if (code.length < 6) return;
 
-    const isStandardNumericLen =
-      /^\d+$/.test(code) &&
+    const isNumericOnly = /^\d+$/.test(code);
+    const isStandardGs1Len =
+      isNumericOnly &&
       (code.length === 8 ||
         code.length === 12 ||
         code.length === 13 ||
         code.length === 14);
 
-    if (isStandardNumericLen) {
-      if (!hasValidGs1Checksum(code)) {
-        return;
-      }
-    } else if (!trustedNative) {
-      if (pendingCandidate === code) {
-        pendingHits += 1;
-      } else {
-        pendingCandidate = code;
-        pendingHits = 1;
-      }
-      if (pendingHits < 2) return;
+    if (isNumericOnly && !isStandardGs1Len && code.length !== 6) {
+      return;
     }
 
-    pendingCandidate = "";
-    pendingHits = 0;
+    if (isStandardGs1Len && !hasValidGs1Checksum(code)) {
+      return;
+    }
 
     const now = Date.now();
     if (
@@ -292,6 +293,27 @@ export function startCameraScanner({
       return;
     }
 
+    const requiredHits = isStandardGs1Len ? 2 : 3;
+    const maxWindowMs = isStandardGs1Len ? 900 : 1100;
+
+    if (
+      areBarcodesEquivalent(code, pendingCandidate) &&
+      now - pendingLastAt <= maxWindowMs
+    ) {
+      pendingHits += 1;
+      pendingLastAt = now;
+    } else {
+      pendingCandidate = code;
+      pendingHits = 1;
+      pendingLastAt = now;
+    }
+
+    if (pendingHits < requiredHits) {
+      onCandidateProgress?.(code);
+      return;
+    }
+
+    clearCandidate();
     lastEmittedCode = code;
     lastEmittedAt = now;
     onDetected(code);
@@ -414,7 +436,7 @@ export function startCameraScanner({
             const results = await nativeDetector.detect(video);
             if (!stopped && results.length > 0 && results[0].rawValue) {
               foundInNative = true;
-              acceptCandidate(results[0].rawValue, true);
+              acceptCandidate(results[0].rawValue);
             }
           }
 
@@ -452,10 +474,14 @@ export function startCameraScanner({
               );
               const result = zxingEngine.reader.decodeWithState(bitmap);
               if (result && result.getText()) {
-                acceptCandidate(result.getText(), false);
+                acceptCandidate(result.getText());
+              } else if (Date.now() - pendingLastAt > 950) {
+                clearCandidate();
               }
             } catch {
-              // No hubo código legible en este cuadro
+              if (Date.now() - pendingLastAt > 950) {
+                clearCandidate();
+              }
             }
           }
         } catch {
@@ -466,11 +492,12 @@ export function startCameraScanner({
       }
 
       if (!stopped) {
-        timerId = window.setTimeout(scanFrame, nativeDetector ? 110 : 140);
+        timerId = window.setTimeout(scanFrame, nativeDetector ? 140 : 160);
       }
     };
 
-    timerId = window.setTimeout(scanFrame, 150);
+    // Espera breve de 450ms para que el enfoque automático estabilice antes de leer
+    timerId = window.setTimeout(scanFrame, 450);
   }
 
   void init();

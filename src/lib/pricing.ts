@@ -63,17 +63,191 @@ export function parseSolesInput(raw: string): number {
   return roundMoney(Number(compact));
 }
 
+const STANDALONE_UNITS: Record<string, string> = {
+  ml: "mL",
+  l: "L",
+  lt: "L",
+  kg: "kg",
+  g: "g",
+  gr: "g",
+  unid: "unid",
+  "unid.": "unid.",
+};
+
+function capitalizeWordUnicode(word: string): string {
+  if (!word) return word;
+  const lower = word.toLocaleLowerCase("es-PE");
+
+  if (lower in STANDALONE_UNITS) {
+    return STANDALONE_UNITS[lower];
+  }
+  // Multiplicadores como x12, x3, x10
+  if (/^x\d+$/i.test(word)) {
+    return `x${word.slice(1)}`;
+  }
+  // Medidas pegadas con unidad: 500mL, 1.5L, 700g, 1kg, 110gr
+  const numUnit = word.match(/^(\d+(?:[.,]\d+)?)(ml|l|lt|kg|gr|g|k)$/i);
+  if (numUnit) {
+    const qty = numUnit[1];
+    const u = numUnit[2].toLowerCase();
+    if (u === "ml") return `${qty} mL`;
+    if (u === "l" || u === "lt") return `${qty} L`;
+    if (u === "kg" || u === "k") return `${qty} kg`;
+    return `${qty}g`;
+  }
+  // Siglas cortas intencionalmente en mayúsculas (ej. GN, GL, BCP)
+  if (/^[A-ZÁÉÍÓÚÑ]{2,3}$/.test(word)) {
+    return word;
+  }
+  // Palabras con barra (ej. C/ o S/) o guión (ej. Scoth-Brite)
+  if (word.includes("/") && word.length > 1) {
+    return word
+      .split("/")
+      .map((part) => capitalizeWordUnicode(part))
+      .join("/");
+  }
+  if (word.includes("-") && word.length > 1) {
+    return word
+      .split("-")
+      .map((part) => capitalizeWordUnicode(part))
+      .join("-");
+  }
+  // Si empieza con paréntesis u otro signo seguido de letra: (fresa) -> (Fresa)
+  return lower.replace(/^([^\p{L}]*)(\p{L})/u, (_, prefix: string, ch: string) => {
+    return `${prefix}${ch.toLocaleUpperCase("es-PE")}`;
+  });
+}
+
 /**
- * Limpia espacios repetidos y estandariza unidades pegadas o separadas
- * sin alterar nombres propios (ej: "  Agua   San Luis  625ml " -> "Agua San Luis 625 mL").
+ * Formatea nombres de producto a Mayúscula Inicial en cada palabra,
+ * respetando tildes y ñ (Unicode), unidades (mL, L, kg, g) y multiplicadores (x12).
+ * Ej: "comida perro lata" -> "Comida Perro Lata", "piña criolla" -> "Piña Criolla"
  */
-export function cleanProductName(raw: string): string {
+export function formatProductTitleCase(raw: string): string {
   if (typeof raw !== "string") return "";
-  return raw
+  const normalized = raw
     .replace(/\s+/g, " ")
     .trim()
     .replace(/(\d+(?:[.,]\d+)?)\s*ml\b/gi, "$1 mL")
-    .replace(/(\d+(?:[.,]\d+)?)\s*l\b/gi, "$1 L");
+    .replace(/(\d+(?:[.,]\d+)?)\s*l(?:t)?\b/gi, "$1 L")
+    .replace(/(\d+(?:[.,]\d+)?)\s*kg\b/gi, "$1 kg")
+    .replace(/(\d+(?:[.,]\d+)?)\s*gr\b/gi, "$1g");
+
+  if (!normalized) return "";
+  return normalized
+    .split(" ")
+    .map((token) => capitalizeWordUnicode(token))
+    .join(" ");
+}
+
+/**
+ * Limpia espacios repetidos, estandariza unidades y aplica Mayúscula Inicial.
+ */
+export function cleanProductName(raw: string): string {
+  return formatProductTitleCase(raw);
+}
+
+export interface ExpirationStatus {
+  status: "expired" | "soon" | "ok";
+  daysLeft: number;
+  label: string;
+}
+
+/**
+ * Calcula estado de vencimiento usando la fecha local (evita desfase UTC-5).
+ */
+export function getExpirationStatus(
+  expirationDate: string | null | undefined
+): ExpirationStatus | null {
+  if (!expirationDate) return null;
+  const match = String(expirationDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const expLocal = new Date(year, month - 1, day);
+  if (Number.isNaN(expLocal.getTime())) return null;
+
+  const now = new Date();
+  const todayLocal = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffMs = expLocal.getTime() - todayLocal.getTime();
+  const daysLeft = Math.round(diffMs / (1000 * 60 * 60 * 24));
+
+  const dd = String(day).padStart(2, "0");
+  const mm = String(month).padStart(2, "0");
+  const yy = String(year).slice(-2);
+
+  if (daysLeft < 0) {
+    const abs = Math.abs(daysLeft);
+    return {
+      status: "expired",
+      daysLeft,
+      label: abs === 1 ? "Venció ayer" : `Venció hace ${abs}d`,
+    };
+  }
+  if (daysLeft === 0) {
+    return { status: "soon", daysLeft, label: "Vence hoy" };
+  }
+  if (daysLeft <= 15) {
+    return {
+      status: "soon",
+      daysLeft,
+      label: daysLeft === 1 ? "Vence mañana" : `Vence en ${daysLeft}d`,
+    };
+  }
+  return {
+    status: "ok",
+    daysLeft,
+    label: `Vence ${dd}/${mm}/${yy}`,
+  };
+}
+
+export interface StockStatus {
+  status: "out" | "low" | "ok";
+  label: string;
+}
+
+export function formatStockValue(
+  stock: number,
+  saleType: SaleType
+): string {
+  const safe = Math.max(0, roundMoney(stock));
+  if (saleType === "weight") {
+    return `${safe.toFixed(2).replace(/\.?0+$/, "")} kg`;
+  }
+  return `${Math.round(safe)}`;
+}
+
+export function getStockStatus(
+  stock: number | null | undefined,
+  saleType: SaleType
+): StockStatus | null {
+  if (stock === null || stock === undefined || !Number.isFinite(Number(stock))) {
+    return null;
+  }
+  const num = Number(stock);
+  const formatted = formatStockValue(num, saleType);
+  if (num <= 0) {
+    return { status: "out", label: "Agotado (0)" };
+  }
+  const lowThreshold = saleType === "weight" ? 2 : 3;
+  if (num <= lowThreshold) {
+    return {
+      status: "low",
+      label:
+        saleType === "weight"
+          ? `Quedan ${formatted}`
+          : `Quedan ${formatted}`,
+    };
+  }
+  return {
+    status: "ok",
+    label:
+      saleType === "weight"
+        ? `Stock: ${formatted}`
+        : `Stock: ${formatted}`,
+  };
 }
 
 export function formatSoles(value: number): string {
